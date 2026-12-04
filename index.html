@@ -48,7 +48,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
 .status-badge{padding:4px 10px;border-radius:8px;font-weight:bold;font-size:12px;text-align:center;display:inline-block;white-space:nowrap}
 .st-new{background:#fef3c7;color:#92400e}.st-queue{background:#e0e7ff;color:#4338ca}.st-inwork{background:#dbeafe;color:#1e40af}.st-post{background:#ffedd5;color:#9a3412}.st-ready{background:#dcfce7;color:#166534}.st-issued{background:#f3f4f6;color:#374151;border:1px solid #d1d5db}.st-stop{background:#fee2e2;color:#991b1b}
 [data-theme="dark"] .st-new{background:#4a3410;color:#fcd34d}[data-theme="dark"] .st-queue{background:#312e81;color:#a5b4fc}[data-theme="dark"] .st-inwork{background:#1e3a8a;color:#93c5fd}[data-theme="dark"] .st-post{background:#7c2d12;color:#fdba74}[data-theme="dark"] .st-ready{background:#064e3b;color:#86efac}[data-theme="dark"] .st-issued{background:#334155;color:#cbd5e1;border-color:#475569}[data-theme="dark"] .st-stop{background:#7f1d1d;color:#fca5a5}
-.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);grid-template-columns:repeat(4,1fr);z-index:20}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);grid-template-columns:repeat(5,1fr);z-index:20}
 .nav-btn{background:none;border:none;padding:10px 2px;font-size:10px;font-weight:600;color:var(--muted);cursor:pointer;min-height:58px;transition:background .2s}
 .nav-btn.active{color:var(--primary);background:var(--nav-active-bg)}
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
@@ -112,6 +112,27 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
         <select id="ordFilterManager" onchange="renderOrders()"><option value="ALL">Все менеджеры</option></select>
       </div>
       <div class="filter-row">
+        <select id="ordFilterType" onchange="renderOrders()">
+          <option value="ALL">Все типы</option>
+          <option value="own">Своё</option>
+          <option value="contract">Подряд</option>
+        </select>
+        <select id="ordFilterDay" onchange="renderOrders()">
+          <option value="ALL">Все дни</option>
+          <option value="1">Понедельник</option>
+          <option value="2">Вторник</option>
+          <option value="3">Среда</option>
+          <option value="4">Четверг</option>
+          <option value="5">Пятница</option>
+          <option value="6">Суббота</option>
+          <option value="0">Воскресенье</option>
+        </select>
+      </div>
+      <div class="filter-row">
+        <input type="date" id="ordFilterDateFrom" onchange="renderOrders()" style="flex:1" title="Дата с" />
+        <input type="date" id="ordFilterDateTo" onchange="renderOrders()" style="flex:1" title="Дата по" />
+      </div>
+      <div class="filter-row">
         <input type="text" id="ordSearch" placeholder="Поиск по номеру, клиенту..." oninput="renderOrders()" style="flex:1;" />
         <button class="btn btn-primary" id="btnAddOrder" onclick="openOrderModal()">+ Заказ</button>
       </div>
@@ -129,6 +150,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
       <button class="btn btn-primary" onclick="openItemModal()">+ Материал</button>
     </div>
     <div id="stockList"></div>
+  </section>
+
+  <section id="tab-analytics" class="hidden">
+    <div class="filter-panel">
+      <div class="filter-row">
+        <input type="date" id="anaDateFrom" onchange="renderAnalytics()" style="flex:1" title="Дата с" />
+        <input type="date" id="anaDateTo" onchange="renderAnalytics()" style="flex:1" title="Дата по" />
+      </div>
+    </div>
+    <div id="analyticsContent"></div>
   </section>
 
   <section id="tab-history" class="hidden">
@@ -149,9 +180,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
   </section>
 </div>
 
-<nav class="bottom-nav hidden" id="mainNav">
+<nav class="bottom-nav hidden" id="mainNav" style="display:grid">
   <button class="nav-btn active" id="nav-orders" onclick="switchTab('orders')">📄 Заказы</button>
   <button class="nav-btn" id="nav-stock" onclick="switchTab('stock')">📦 Склад</button>
+  <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">📊 Аналитика</button>
   <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 История</button>
   <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
 </nav>
@@ -159,8 +191,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
 <div class="modal-backdrop" id="orderModal"><div class="modal">
   <h3 id="orderModalTitle" style="margin-top:0">Новый заказ</h3>
   <input type="hidden" id="editOrderId" />
-  <div class="row-3">
+  <div class="row-2">
     <div class="form-group"><label>Номер</label><input type="text" id="ordNumber" /></div>
+    <div class="form-group"><label>Тип</label><select id="ordType"><option value="own">Своё</option><option value="contract">Подряд</option></select></div>
+  </div>
+  <div class="row-2">
     <div class="form-group"><label>Дата сдачи</label><input type="date" id="ordDueDate" /></div>
     <div class="form-group"><label>Время сдачи</label><input type="time" id="ordDueTime" /></div>
   </div>
@@ -269,7 +304,6 @@ async function handleLoginSuccess(email) {
   document.getElementById('mainContainer').classList.remove('hidden');
   const nav = document.getElementById('mainNav');
   nav.classList.remove('hidden');
-  nav.style.display = 'grid';
   
   document.getElementById('activeStaffDisplay').textContent = state.user.name;
   document.getElementById('activeStaffRole').textContent = state.user.role;
@@ -309,10 +343,11 @@ async function loadAllData() {
 }
 
 function switchTab(tab) {
-  ['orders', 'stock', 'history', 'settings'].forEach(t => {
+  ['orders', 'stock', 'history', 'settings', 'analytics'].forEach(t => {
     document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
     document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
   });
+  if (tab === 'analytics') renderAnalytics();
 }
 
 function renderHistory() {
@@ -343,12 +378,34 @@ function renderOrders() {
   const q = document.getElementById('ordSearch').value.toLowerCase();
   const st = document.getElementById('ordFilterStatus').value;
   const mgr = document.getElementById('ordFilterManager').value;
+  const type = document.getElementById('ordFilterType').value;
+  const day = document.getElementById('ordFilterDay').value;
+  const dateFrom = document.getElementById('ordFilterDateFrom').value;
+  const dateTo = document.getElementById('ordFilterDateTo').value;
+
   const filtered = state.orders.filter(o => {
     const cName = o.clients ? o.clients.name.toLowerCase() : '';
-    return (!q || o.number.toLowerCase().includes(q) || cName.includes(q)) && (st === 'ALL' || o.status === st) && (mgr === 'ALL' || o.manager === mgr);
+    
+    if (q && !o.number.toLowerCase().includes(q) && !cName.includes(q)) return false;
+    if (st !== 'ALL' && o.status !== st) return false;
+    if (mgr !== 'ALL' && o.manager !== mgr) return false;
+    if (type !== 'ALL' && o.order_type !== type) return false;
+
+    if (o.created_at) {
+      const orderDate = new Date(o.created_at);
+      const orderDateStr = orderDate.toISOString().split('T')[0];
+      if (dateFrom && orderDateStr < dateFrom) return false;
+      if (dateTo && orderDateStr > dateTo) return false;
+      if (day !== 'ALL' && orderDate.getDay().toString() !== day) return false;
+    } else if (dateFrom || dateTo || day !== 'ALL') {
+      return false; 
+    }
+    return true;
   });
+
   const list = document.getElementById('ordersList');
   if (!filtered.length) { list.innerHTML = '<div class="empty">Заказов нет</div>'; return; }
+  
   list.innerHTML = filtered.map(o => {
     const total = o.order_items.reduce((acc, item) => acc + Number(item.sum), 0);
     const stMap = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
@@ -370,6 +427,84 @@ function renderOrders() {
   }).join('');
 }
 
+function renderAnalytics() {
+  const dateFrom = document.getElementById('anaDateFrom').value;
+  const dateTo = document.getElementById('anaDateTo').value;
+  
+  const filteredOrders = state.orders.filter(o => {
+    if (!o.created_at) return false;
+    const d = new Date(o.created_at).toISOString().split('T')[0];
+    if (dateFrom && d < dateFrom) return false;
+    if (dateTo && d > dateTo) return false;
+    return true;
+  });
+
+  let totalOrders = filteredOrders.length;
+  let totalRevenue = 0; 
+  let totalDebt = 0;    
+  let totalTurnover = 0; 
+
+  const managerStats = {}; 
+
+  filteredOrders.forEach(o => {
+    const sum = o.order_items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
+    totalTurnover += sum;
+    
+    if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0 };
+    managerStats[o.manager].turnover += sum;
+
+    if (o.is_paid) {
+      totalRevenue += sum;
+      managerStats[o.manager].revenue += sum;
+    } else {
+      totalDebt += sum;
+    }
+  });
+
+  const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].revenue - a[1].revenue);
+
+  document.getElementById('analyticsContent').innerHTML = `
+    <div class="row-2" style="margin-bottom:12px;">
+      <div class="card" style="text-align:center; margin:0;">
+        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Всего заказов</div>
+        <div style="font-size:24px;font-weight:800;">${totalOrders}</div>
+      </div>
+      <div class="card" style="text-align:center; margin:0;">
+        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Оплачено (Выручка)</div>
+        <div style="font-size:24px;font-weight:800;color:var(--success);">${totalRevenue.toLocaleString('ru-RU')} ₽</div>
+      </div>
+      <div class="card" style="text-align:center; margin:0;">
+        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Не оплачено (Долги)</div>
+        <div style="font-size:24px;font-weight:800;color:var(--danger);">${totalDebt.toLocaleString('ru-RU')} ₽</div>
+      </div>
+      <div class="card" style="text-align:center; margin:0;">
+        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Общий оборот</div>
+        <div style="font-size:24px;font-weight:800;">${totalTurnover.toLocaleString('ru-RU')} ₽</div>
+      </div>
+    </div>
+    
+    <div class="card">
+      <h3 style="margin-top:0;">Выручка по менеджерам (оплаченные)</h3>
+      ${sortedManagers.map(([mgr, stats]) => `
+        <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0;">
+          <span>${mgr}</span>
+          <strong>${stats.revenue.toLocaleString('ru-RU')} ₽</strong>
+        </div>
+      `).join('') || '<div class="empty">Нет данных</div>'}
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Оборот по менеджерам (все заказы)</h3>
+      ${sortedManagers.map(([mgr, stats]) => `
+        <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0;">
+          <span>${mgr}</span>
+          <strong>${stats.turnover.toLocaleString('ru-RU')} ₽</strong>
+        </div>
+      `).join('') || '<div class="empty">Нет данных</div>'}
+    </div>
+  `;
+}
+
 function openOrderModal(id = null) {
   document.getElementById('editOrderId').value = id || '';
   document.getElementById('orderModalTitle').textContent = id ? 'Редактировать заказ' : 'Новый заказ';
@@ -379,12 +514,14 @@ function openOrderModal(id = null) {
   if (id) {
     const o = state.orders.find(x => x.id === id);
     document.getElementById('ordNumber').value = o.number; 
+    document.getElementById('ordType').value = o.order_type || 'own';
     document.getElementById('ordDueDate').value = o.due_date || '';
     document.getElementById('ordDueTime').value = o.due_time || '';
     document.getElementById('ordComment').value = o.comment || ''; cSelect.value = o.client_id || '';
     draftOrderItems = o.order_items.sort((a,b)=>a.seq-b.seq).map(item => ({...item}));
   } else {
     document.getElementById('ordNumber').value = Math.floor(Math.random() * 9000) + 1000;
+    document.getElementById('ordType').value = 'own';
     document.getElementById('ordDueDate').value = new Date().toISOString().split('T')[0];
     document.getElementById('ordDueTime').value = '18:00';
     document.getElementById('ordComment').value = ''; draftOrderItems = []; addOrderItemBlock();
@@ -402,7 +539,7 @@ function onClientSelectChange() {
 }
 
 function addOrderItemBlock() {
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 100, price: 0, spent_sheets: 0, item_type: 'own', status: 'new' });
+  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 100, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false });
   renderDraftItems();
 }
 
@@ -438,7 +575,6 @@ async function saveOrder() {
   if (!clientId) return alert('Выберите клиента'); 
   if (draftOrderItems.length === 0) return alert('Добавьте хотя бы одну позицию');
 
-  // Проверка обязательных полей в позициях
   for (let i = 0; i < draftOrderItems.length; i++) {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
   }
@@ -446,7 +582,6 @@ async function saveOrder() {
   const btn = document.getElementById('btnSaveOrder'); 
   btn.disabled = true; btn.textContent = 'Сохранение...';
   
-  // Таймаут на случай зависания сети (15 сек)
   const timeoutId = setTimeout(() => {
     if (btn.disabled) {
       alert('Превышено время ожидания ответа от базы данных. Проверьте интернет.');
@@ -457,6 +592,7 @@ async function saveOrder() {
   try {
     const orderData = { 
       number: document.getElementById('ordNumber').value, 
+      order_type: document.getElementById('ordType').value,
       client_id: clientId, 
       manager: state.user.name, 
       due_date: document.getElementById('ordDueDate').value || null, 
@@ -469,9 +605,6 @@ async function saveOrder() {
     if (id) { 
       const { error: updErr } = await db.from('orders').update(orderData).eq('id', id); 
       if (updErr) throw new Error('Ошибка при обновлении заказа: ' + updErr.message);
-      
-      const { error: delErr } = await db.from('order_items').delete().eq('order_id', id); 
-      if (delErr) throw new Error('Ошибка при удалении старых позиций: ' + delErr.message);
     } else { 
       const { data, error: insErr } = await db.from('orders').insert([orderData]).select(); 
       if (insErr) throw new Error('Ошибка при создании заказа: ' + insErr.message);
@@ -479,7 +612,9 @@ async function saveOrder() {
       orderId = data[0].id; 
     }
     
-    const itemsToInsert = draftOrderItems.map((item, index) => ({ 
+    // ИСПОЛЬЗУЕМ UPSERT ВМЕСТО DELETE+INSERT, чтобы сохранить флаг paper_deducted и не списать бумагу дважды
+    const itemsToUpsert = draftOrderItems.map((item, index) => ({ 
+      id: item.id || undefined, // Если позиция уже была в базе, сохраняем ее ID для обновления
       order_id: orderId, 
       seq: index + 1, 
       item_name: item.item_name.trim(), 
@@ -491,11 +626,22 @@ async function saveOrder() {
       price: Number(item.price) || 0, 
       spent_sheets: Number(item.spent_sheets) || 0, 
       item_type: item.item_type || 'own', 
-      status: item.status || 'new' 
+      status: item.status || 'new',
+      paper_deducted: item.paper_deducted || false 
     }));
     
-    const { error: itemsErr } = await db.from('order_items').insert(itemsToInsert);
+    const { error: itemsErr } = await db.from('order_items').upsert(itemsToUpsert);
     if (itemsErr) throw new Error('Ошибка при сохранении позиций: ' + itemsErr.message);
+
+    // Удаляем позиции, которые пользователь стер из формы (если они были в базе)
+    if (id) {
+       const currentItemIds = itemsToUpsert.filter(i => i.id).map(i => i.id);
+       if(currentItemIds.length > 0) {
+           await db.from('order_items').delete().eq('order_id', id).not('id', 'in', `(${currentItemIds.join(',')})`);
+       } else {
+           await db.from('order_items').delete().eq('order_id', id);
+       }
+    }
     
     clearTimeout(timeoutId);
     closeModal('orderModal'); 
@@ -578,7 +724,7 @@ function renderTemplates() {
   const el = document.getElementById('templatesList'); if (!state.templates.length) { el.innerHTML = '<div class="empty">Шаблонов нет</div>'; return; }
   el.innerHTML = state.templates.map(t => `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding:10px 0;"><div><strong>${t.name}</strong><br><span style="font-size:12px;color:var(--muted)">Позиций: ${t.payload.length}</span></div><button class="btn btn-sm btn-primary" onclick="applyTemplate('${t.id}')">Использовать</button></div>`).join('');
 }
-function applyTemplate(id) { const t = state.templates.find(x => x.id === id); closeModal('templatesModal'); openOrderModal(null); draftOrderItems = JSON.parse(JSON.stringify(t.payload)).map(i => ({...i, status:'new'})); renderDraftItems(); }
+function applyTemplate(id) { const t = state.templates.find(x => x.id === id); closeModal('templatesModal'); openOrderModal(null); draftOrderItems = JSON.parse(JSON.stringify(t.payload)).map(i => ({...i, id: undefined, status:'new', paper_deducted: false})); renderDraftItems(); }
 
 function renderSettingsStaff() {
   const el = document.getElementById('staffList');
