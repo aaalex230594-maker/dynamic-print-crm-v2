@@ -1124,7 +1124,12 @@ async function saveAsTemplate() {
   if (error) alert('Ошибка: ' + error.message); else alert('Шаблон сохранен!');
 }
 
-async function togglePaid(id, currentStatus) { await db.from('orders').update({ is_paid: !currentStatus }).eq('id', id); await loadAllData(); }
+async function togglePaid(id, currentStatus) { 
+  const newStatus = !currentStatus;
+  await db.from('orders').update({ is_paid: newStatus }).eq('id', id); 
+  await db.from('journal_logs').insert([{ log_text: `Заказ отмечен как ${newStatus ? 'ОПЛАЧЕН' : 'НЕ ОПЛАЧЕН'}`, author_name: state.user.name }]);
+  await loadAllData(); 
+}
 
 async function changeItemStatus(itemId, orderId, newStatus) {
   const order = state.orders.find(o => o.id === orderId);
@@ -1378,8 +1383,16 @@ function openItemModal(id = null) {
 async function saveItem() {
   const id = document.getElementById('editItemId').value; const data = { name: document.getElementById('itemName').value.trim(), category: document.getElementById('itemCategory').value, qty: Number(document.getElementById('itemQty').value), min_qty: Number(document.getElementById('itemMinQty').value) };
   if (!data.name) return alert('Введите название');
-  if (id) { const { error } = await db.from('materials').update(data).eq('id', id); if(error) alert(error.message); }
-  else { const { error } = await db.from('materials').insert([data]); if(error) alert(error.message); }
+  if (id) { 
+    const { error } = await db.from('materials').update(data).eq('id', id); 
+    if(error) return alert(error.message); 
+    await db.from('journal_logs').insert([{ log_text: `Изменен материал на складе: "${data.name}"`, author_name: state.user.name }]);
+  }
+  else { 
+    const { error } = await db.from('materials').insert([data]); 
+    if(error) return alert(error.message); 
+    await db.from('journal_logs').insert([{ log_text: `Добавлен материал на склад: "${data.name}"`, author_name: state.user.name }]);
+  }
   closeModal('itemModal'); await loadAllData();
 }
 
