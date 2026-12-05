@@ -855,7 +855,7 @@ function onClientSelectChange() {
 }
 
 function addOrderItemBlock() {
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 100, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '' });
+  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '', material_id: '', material_manual: '', qty: 0, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '' });
   renderDraftItems();
 }
 
@@ -867,19 +867,68 @@ function renderDraftItems() {
     
     return `<div class="item-block">
       <div class="item-block-header"><span>Позиция ${idx + 1}</span><div style="display:flex;gap:6px"><select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select><button class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button></div></div>
-      <div class="row-2" style="margin-bottom:8px"><input type="text" placeholder="Изделие (Визитки) *" value="${item.item_name}" oninput="updateDraftItem(${idx}, 'item_name', this.value)" /><input type="text" placeholder="Формат (A4, 90x50)" value="${item.format}" oninput="updateDraftItem(${idx}, 'format', this.value)" /></div>
-      <div class="row-2" style="margin-bottom:8px">
-        <input type="text" placeholder="Цветность" value="${item.color}" oninput="updateDraftItem(${idx}, 'color', this.value)" />
-        <select onchange="updateDraftItem(${idx}, 'item_type', this.value)">
-          <option value="own" ${item.item_type==='own'?'selected':''}>Своё производство</option>
-          <option value="sub" ${item.item_type==='sub'?'selected':''}>Переразмещение</option>
-        </select>
-      </div>
-      <div class="form-group" style="margin-bottom:8px"><label style="font-size:11px;color:var(--muted)">Материал</label><select onchange="updateDraftItem(${idx}, 'material_id', this.value)">${matOptions}</select>${!item.material_id ? `<input type="text" placeholder="Или введите материал вручную" value="${item.material_manual||''}" style="margin-top:6px" oninput="updateDraftItem(${idx}, 'material_manual', this.value)" />` : ''}</div>
-      <div class="row-2" style="margin-bottom:8px"><input type="number" placeholder="Тираж" value="${item.qty}" oninput="updateDraftItem(${idx}, 'qty', this.value)" /><input type="number" placeholder="Цена за шт" value="${item.price}" oninput="updateDraftItem(${idx}, 'price', this.value)" /></div>
-      <div class="row-2" style="margin-bottom:8px"><input type="number" placeholder="Расход бум. (листов)" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /><div style="display:flex;align-items:center;font-size:12px;color:var(--muted)">Сумма: <strong style="margin-left:5px;color:var(--text)">${(item.qty * item.price).toLocaleString('ru-RU')} ₽</strong></div></div>
       
-      <div class="form-group" style="margin-bottom:0; margin-top:8px;">
+      <div class="row-2" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Изделие</label>
+          <input type="text" placeholder="Визитки" value="${item.item_name}" oninput="updateDraftItem(${idx}, 'item_name', this.value)" />
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Формат</label>
+          <input type="text" placeholder="A4, 90x50" value="${item.format}" oninput="updateDraftItem(${idx}, 'format', this.value)" />
+        </div>
+      </div>
+
+      <div class="row-2" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Цветность</label>
+          <select onchange="updateDraftItem(${idx}, 'color', this.value)">
+            <option value="" ${!item.color?'selected':''}>Цвет</option>
+            <option value="4+4" ${item.color==='4+4'?'selected':''}>4+4</option>
+            <option value="4+0" ${item.color==='4+0'?'selected':''}>4+0</option>
+            <option value="0+0" ${item.color==='0+0'?'selected':''}>0+0</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Тип</label>
+          <select onchange="updateDraftItem(${idx}, 'item_type', this.value)">
+            <option value="own" ${item.item_type==='own'?'selected':''}>Своё производство</option>
+            <option value="sub" ${item.item_type==='sub'?'selected':''}>Переразмещение</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom:8px">
+        <label style="font-size:11px;color:var(--muted)">Материал</label>
+        <select onchange="updateDraftItem(${idx}, 'material_id', this.value)">${matOptions}</select>
+        ${!item.material_id ? `<input type="text" placeholder="Или введите материал вручную" value="${item.material_manual||''}" style="margin-top:6px" oninput="updateDraftItem(${idx}, 'material_manual', this.value)" />` : ''}
+      </div>
+
+      <div class="row-2" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Тираж (шт)</label>
+          <input type="number" placeholder="0" value="${item.qty}" oninput="updateDraftItem(${idx}, 'qty', this.value)" />
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Цена за шт (₽)</label>
+          <input type="number" placeholder="0" value="${item.price}" oninput="updateDraftItem(${idx}, 'price', this.value)" />
+        </div>
+      </div>
+
+      <div class="row-2" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Расход бум. (листов)</label>
+          <input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" />
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Сумма</label>
+          <div style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">
+            ${(item.qty * item.price).toLocaleString('ru-RU')} ₽
+          </div>
+        </div>
+      </div>
+      
+      <div class="form-group" style="margin-bottom:0;">
         <input type="text" placeholder="Комментарий к этой позиции..." value="${item.comment || ''}" oninput="updateDraftItem(${idx}, 'comment', this.value)" style="font-size:13px; padding:8px 12px;" />
       </div>
 
@@ -1094,29 +1143,38 @@ async function toggleItemStop(itemId, orderId) {
   await recalculateOrderStatus(orderId);
 }
 
-// ПЕРЕСЧЕТ ОБЩЕГО СТАТУСА ЗАКАЗА
+// ПЕРЕСЧЕТ ОБЩЕГО СТАТУСА ЗАКАЗА (Исправленный)
 async function recalculateOrderStatus(orderId) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
 
   const { data: items } = await db.from('order_items').select('*').eq('order_id', orderId);
+  if (!items || items.length === 0) return;
+
   const statuses = items.map(i => i.status);
   let newOrderStatus = 'new';
 
-  // Если ВСЕ позиции на стопе, то и заказ на стопе
-  if (statuses.every(s => s === 'stop')) {
+  // Логика: статус заказа равен самой "отстающей" позиции, которая еще не завершена.
+  if (statuses.includes('stop')) {
       newOrderStatus = 'stop';
   } 
-  else if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
-  else if (statuses.every(s => s === 'ready')) newOrderStatus = 'ready';
-  else if (statuses.every(s => s === 'post')) newOrderStatus = 'post';
-  else if (statuses.every(s => s === 'in_work')) newOrderStatus = 'in_work';
-  else if (statuses.every(s => s === 'in_queue')) newOrderStatus = 'in_queue';
+  else if (statuses.every(s => s === 'issued')) {
+      newOrderStatus = 'issued';
+  } 
+  else if (statuses.every(s => ['ready', 'issued'].includes(s))) {
+      newOrderStatus = 'ready';
+  } 
+  else if (statuses.every(s => ['post', 'ready', 'issued'].includes(s))) {
+      newOrderStatus = 'post';
+  } 
+  else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued'].includes(s))) {
+      newOrderStatus = 'in_work';
+  } 
+  else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued'].includes(s))) {
+      newOrderStatus = 'in_queue';
+  } 
   else {
-      // Смешанные статусы. Берем наиболее "продвинутый" из незавершенных
-      if (statuses.includes('in_work') || statuses.includes('post') || statuses.includes('ready')) newOrderStatus = 'in_work';
-      else if (statuses.includes('in_queue')) newOrderStatus = 'in_queue';
-      else newOrderStatus = 'new';
+      newOrderStatus = 'new';
   }
 
   // Если заказ уже стоит на стопе (вручную), не снимаем его автоматически
@@ -1155,14 +1213,11 @@ async function toggleOrderStop(orderId, currentStatus) {
       let newOrderStatus = 'new';
       
       if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
-      else if (statuses.every(s => s === 'ready')) newOrderStatus = 'ready';
-      else if (statuses.every(s => s === 'post')) newOrderStatus = 'post';
-      else if (statuses.every(s => s === 'in_work')) newOrderStatus = 'in_work';
-      else if (statuses.every(s => s === 'in_queue')) newOrderStatus = 'in_queue';
-      else {
-          if (statuses.includes('in_work') || statuses.includes('post') || statuses.includes('ready')) newOrderStatus = 'in_work';
-          else if (statuses.includes('in_queue')) newOrderStatus = 'in_queue';
-      }
+      else if (statuses.every(s => ['ready', 'issued'].includes(s))) newOrderStatus = 'ready';
+      else if (statuses.every(s => ['post', 'ready', 'issued'].includes(s))) newOrderStatus = 'post';
+      else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued'].includes(s))) newOrderStatus = 'in_work';
+      else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued'].includes(s))) newOrderStatus = 'in_queue';
+      else newOrderStatus = 'new';
 
       await db.from('orders').update({ status: newOrderStatus, prev_status: null }).eq('id', orderId);
       await db.from('history').insert([{
