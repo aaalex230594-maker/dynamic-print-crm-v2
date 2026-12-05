@@ -179,6 +179,15 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <section id="tab-stock" class="hidden">
     <div class="toolbar">
       <input type="search" id="searchStock" placeholder="Поиск материала..." oninput="renderStock()" style="flex:1;"/>
+      <select id="stockCategoryFilter" onchange="renderStock()" style="width: 200px; flex:none;">
+         <option value="ALL">Все категории</option>
+         <option value="Бумага и картон">Бумага и картон</option>
+         <option value="СКЛП">СКЛП</option>
+         <option value="СКЛБ">СКЛБ</option>
+         <option value="Плёнка для ламинации">Плёнка для ламинации</option>
+         <option value="Тонеры">Тонеры</option>
+         <option value="Расходники">Расходники</option>
+      </select>
       <button class="btn btn-primary" onclick="openItemModal()">+ Материал</button>
     </div>
     <div id="stockList"></div>
@@ -520,6 +529,7 @@ function renderHistory() {
     }
     
     let user = h.changed_by || 'Система';
+    // Проверка на UUID (длинная строка), если это ID - маскируем
     if (user.length > 30) user = 'Система (авто)';
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
@@ -636,15 +646,20 @@ function renderOrders() {
       } else {
           if (item.status === 'new' && isManager) {
               itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`;
+              if (item.item_type === 'sub') {
+                  itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
+              }
           }
           
           if (item.status === 'in_queue') {
               if (isProd && item.item_type !== 'sub') {
                   itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_work')">В печать</button>`;
               }
-              if (isProd || isManager) {
-                  itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
-                  itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
+              if (item.item_type === 'sub') {
+                  if (isProd || isManager) {
+                      itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
+                      itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
+                  }
               }
           }
 
@@ -934,11 +949,11 @@ function renderDraftItems() {
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0">
           <label style="font-size:11px;color:var(--muted)">Тираж (шт)</label>
-          <input type="number" placeholder="0" value="${item.qty}" oninput="updateDraftItem(${idx}, 'qty', this.value)" />
+          <input type="number" placeholder="0" value="${item.qty}" oninput="updateDraftItem(${idx}, 'qty', this.value); calcItemSum(${idx})" />
         </div>
         <div class="form-group" style="margin-bottom:0">
           <label style="font-size:11px;color:var(--muted)">Цена за шт (₽)</label>
-          <input type="number" placeholder="0" value="${item.price}" oninput="updateDraftItem(${idx}, 'price', this.value)" />
+          <input type="number" placeholder="0" value="${item.price}" oninput="updateDraftItem(${idx}, 'price', this.value); calcItemSum(${idx})" />
         </div>
       </div>
 
@@ -950,7 +965,7 @@ function renderDraftItems() {
         <div class="form-group" style="margin-bottom:0">
           <label style="font-size:11px;color:var(--muted)">Сумма</label>
           <div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">
-            ${(item.qty * item.price).toLocaleString('ru-RU')} ₽
+            ${(Number(item.qty) * Number(item.price)).toLocaleString('ru-RU')} ₽
           </div>
         </div>
       </div>
@@ -972,18 +987,19 @@ function renderDraftItems() {
   }, 10);
 }
 
+// ФУНКЦИЯ ПРИНУДИТЕЛЬНОГО ОБНОВЛЕНИЯ СУММЫ
+function calcItemSum(idx) {
+  const sumEl = document.getElementById(`item-sum-${idx}`);
+  if (sumEl) {
+      const q = Number(draftOrderItems[idx].qty) || 0;
+      const p = Number(draftOrderItems[idx].price) || 0;
+      sumEl.textContent = (q * p).toLocaleString('ru-RU') + ' ₽';
+  }
+}
+
 function updateDraftItem(idx, field, val) {
   if (field === 'qty' || field === 'price' || field === 'spent_sheets') val = Number(val) || 0;
   draftOrderItems[idx][field] = val;
-
-  if (field === 'qty' || field === 'price') {
-      const sumEl = document.getElementById(`item-sum-${idx}`);
-      if (sumEl) {
-          const q = Number(draftOrderItems[idx].qty) || 0;
-          const p = Number(draftOrderItems[idx].price) || 0;
-          sumEl.textContent = (q * p).toLocaleString('ru-RU') + ' ₽';
-      }
-  }
 
   if (field === 'material_id') { draftOrderItems[idx].material_manual = ''; renderDraftItems(); } else { calcTotal(); }
 }
@@ -1372,7 +1388,15 @@ async function createNewClient(fromModal = false) {
 }
 
 function renderStock() {
-  const q = document.getElementById('searchStock').value.toLowerCase(); const filtered = state.materials.filter(m => !q || m.name.toLowerCase().includes(q));
+  const q = document.getElementById('searchStock').value.toLowerCase(); 
+  const filterCat = document.getElementById('stockCategoryFilter').value;
+  
+  const filtered = state.materials.filter(m => {
+      const matchQ = !q || m.name.toLowerCase().includes(q);
+      const matchCat = filterCat === 'ALL' || m.category === filterCat;
+      return matchQ && matchCat;
+  });
+
   const el = document.getElementById('stockList'); if (!filtered.length) { el.innerHTML = '<div class="empty">Нет материалов</div>'; return; }
   const groups = {}; filtered.forEach(m => { const cat = m.category || 'Бумага и картон'; if (!groups[cat]) groups[cat] = []; groups[cat].push(m); });
   el.innerHTML = Object.entries(groups).map(([cat, mats]) => `<div class="cat-header">${cat}</div>${mats.map(m => { const isLow = Number(m.qty) <= Number(m.min_qty); return `<div class="card ${isLow?'low-stock':''}"><div class="item-top"><div><strong>${m.name}</strong></div><span class="badge ${isLow?'badge-low':''}">${isLow?'МАЛО':'ОК'}</span></div><div style="font-size:18px;font-weight:700;margin-top:8px">${m.qty} <span style="font-size:12px;font-weight:normal;color:var(--muted)">лист.</span></div><div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn btn-sm btn-outline" onclick="openItemModal('${m.id}')">Изменить</button></div></div>`; }).join('')}`).join('');
