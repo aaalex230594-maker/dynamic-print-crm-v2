@@ -126,8 +126,8 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       <div class="filter-row">
         <select id="ordFilterType" onchange="renderOrders()">
           <option value="ALL">Все типы</option>
-          <option value="own">Своё</option>
-          <option value="contract">Подряд</option>
+          <option value="own">Своё производство</option>
+          <option value="contract">Переразмещение</option>
         </select>
         <select id="ordFilterDay" onchange="renderOrders()">
           <option value="ALL">Все сроки</option>
@@ -144,7 +144,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         </select>
       </div>
       
-      <!-- Исправленные фильтры (текст + иконка) -->
       <div class="filter-row">
         <div style="flex:1">
           <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Дата заведения</label>
@@ -250,7 +249,13 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <input type="hidden" id="editOrderId" />
   <div class="row-2">
     <div class="form-group"><label>Номер</label><input type="text" id="ordNumber" /></div>
-    <div class="form-group"><label>Тип</label><select id="ordType"><option value="own">Своё</option><option value="contract">Подряд</option></select></div>
+    <div class="form-group">
+      <label>Тип заказа (по умолчанию)</label>
+      <select id="ordType">
+        <option value="own">Своё производство</option>
+        <option value="contract">Переразмещение</option>
+      </select>
+    </div>
   </div>
   
   <div class="row-2">
@@ -341,7 +346,6 @@ function toggleTheme() {
 }
 initTheme();
 
-// Универсальная маска для дат
 function maskDate(input) {
   let val = input.value.replace(/\D/g, '');
   if (val.length > 8) val = val.slice(0, 8);
@@ -371,7 +375,6 @@ function syncTimePicker(picker) {
   document.getElementById('ordDueTime').value = picker.value.slice(0, 5);
 }
 
-// Синхронизация для фильтров
 function syncFilterDate(picker, textId) {
   if (!picker.value) {
     document.getElementById(textId).value = '';
@@ -522,6 +525,7 @@ function renderHistory() {
     }
     
     let user = h.changed_by || 'Система';
+    // Если changed_by все еще UUID (длинная строка), маскируем
     if (user.length > 30) user = 'Система (авто)';
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
@@ -556,7 +560,6 @@ function renderOrders() {
   const createdRaw = document.getElementById('ordFilterCreated').value.trim();
   const dueRaw = document.getElementById('ordFilterDue').value.trim();
 
-  // Перевод ДД.ММ.ГГГГ в YYYY-MM-DD для сравнения
   let filterCreated = null;
   if (createdRaw && createdRaw.includes('.')) {
     const parts = createdRaw.split('.');
@@ -580,14 +583,12 @@ function renderOrders() {
     if (mgr !== 'ALL' && o.manager !== mgr) return false;
     if (type !== 'ALL' && o.order_type !== type) return false;
 
-    // Фильтр по конкретной дате заведения
     if (filterCreated) {
       if (!o.created_at) return false;
       const cDate = new Date(o.created_at).toLocaleDateString('en-CA'); 
       if (cDate !== filterCreated) return false;
     }
 
-    // Фильтр по конкретной дате сдачи
     if (filterDue) {
       if (!o.due_date || o.due_date !== filterDue) return false;
     }
@@ -619,7 +620,7 @@ function renderOrders() {
     const itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => {
       const matName = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.name || 'Материал удален') : (item.material_manual || 'Без материала');
       return `<div style="display:flex;justify-content:space-between;font-size:13px;border-bottom:1px dashed var(--border);padding:6px 0;">
-        <div><strong>${item.seq}. ${item.item_name}</strong> ${item.item_type==='sub'?'<span style="color:var(--warning);font-size:11px">(подряд)</span>':''}<br><span style="color:var(--muted)">${item.format||''} ${item.color||''} · ${matName}</span></div>
+        <div><strong>${item.seq}. ${item.item_name}</strong> ${item.item_type==='sub'?'<span style="color:var(--warning);font-size:11px">(переразмещение)</span>':''}<br><span style="color:var(--muted)">${item.format||''} ${item.color||''} · ${matName}</span></div>
         <div style="text-align:right"><span class="status-badge ${stClass[item.status]}" style="font-size:10px;padding:2px 6px">${stMap[item.status]}</span><br><strong>${item.qty} шт · ${item.sum} ₽</strong></div>
       </div>`;
     }).join('');
@@ -845,10 +846,17 @@ function renderDraftItems() {
   container.innerHTML = draftOrderItems.map((item, idx) => {
     const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
     const stOptions = Object.entries(stTranslate).map(([k,v]) => `<option value="${k}" ${k===item.status?'selected':''}>${v}</option>`).join('');
+    
     return `<div class="item-block">
       <div class="item-block-header"><span>Позиция ${idx + 1}</span><div style="display:flex;gap:6px"><select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select><button class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button></div></div>
       <div class="row-2" style="margin-bottom:8px"><input type="text" placeholder="Изделие (Визитки) *" value="${item.item_name}" oninput="updateDraftItem(${idx}, 'item_name', this.value)" /><input type="text" placeholder="Формат (A4, 90x50)" value="${item.format}" oninput="updateDraftItem(${idx}, 'format', this.value)" /></div>
-      <div class="row-2" style="margin-bottom:8px"><input type="text" placeholder="Цветность" value="${item.color}" oninput="updateDraftItem(${idx}, 'color', this.value)" /><select onchange="updateDraftItem(${idx}, 'item_type', this.value)"><option value="own" ${item.item_type==='own'?'selected':''}>Своё</option><option value="sub" ${item.item_type==='sub'?'selected':''}>Подряд</option></select></div>
+      <div class="row-2" style="margin-bottom:8px">
+        <input type="text" placeholder="Цветность" value="${item.color}" oninput="updateDraftItem(${idx}, 'color', this.value)" />
+        <select onchange="updateDraftItem(${idx}, 'item_type', this.value)">
+          <option value="own" ${item.item_type==='own'?'selected':''}>Своё производство</option>
+          <option value="sub" ${item.item_type==='sub'?'selected':''}>Переразмещение</option>
+        </select>
+      </div>
       <div class="form-group" style="margin-bottom:8px"><label style="font-size:11px;color:var(--muted)">Материал</label><select onchange="updateDraftItem(${idx}, 'material_id', this.value)">${matOptions}</select>${!item.material_id ? `<input type="text" placeholder="Или введите материал вручную" value="${item.material_manual||''}" style="margin-top:6px" oninput="updateDraftItem(${idx}, 'material_manual', this.value)" />` : ''}</div>
       <div class="row-2" style="margin-bottom:8px"><input type="number" placeholder="Тираж" value="${item.qty}" oninput="updateDraftItem(${idx}, 'qty', this.value)" /><input type="number" placeholder="Цена за шт" value="${item.price}" oninput="updateDraftItem(${idx}, 'price', this.value)" /></div>
       <div class="row-2"><input type="number" placeholder="Расход бум. (листов)" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /><div style="display:flex;align-items:center;font-size:12px;color:var(--muted)">Сумма: <strong style="margin-left:5px;color:var(--text)">${(item.qty * item.price).toLocaleString('ru-RU')} ₽</strong></div></div>
