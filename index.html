@@ -144,15 +144,23 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         </select>
       </div>
       
-      <!-- Исправленные фильтры -->
+      <!-- Исправленные фильтры (текст + иконка) -->
       <div class="filter-row">
         <div style="flex:1">
           <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Дата заведения</label>
-          <input type="date" id="ordFilterCreated" onchange="renderOrders()" style="padding:8px;" />
+          <div style="position:relative; display:flex; align-items:center;">
+            <input type="text" id="ordFilterCreated" placeholder="ДД.ММ.ГГГГ" oninput="maskDate(this)" onchange="renderOrders()" style="padding:8px; padding-right:30px;" />
+            <span style="position:absolute; right:10px; cursor:pointer; font-size:16px;" onclick="document.getElementById('ordFilterCreatedPicker').showPicker()">📅</span>
+            <input type="date" id="ordFilterCreatedPicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncFilterDate(this, 'ordFilterCreated')" />
+          </div>
         </div>
         <div style="flex:1">
           <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Дата сдачи</label>
-          <input type="date" id="ordFilterDue" onchange="renderOrders()" style="padding:8px;" />
+          <div style="position:relative; display:flex; align-items:center;">
+            <input type="text" id="ordFilterDue" placeholder="ДД.ММ.ГГГГ" oninput="maskDate(this)" onchange="renderOrders()" style="padding:8px; padding-right:30px;" />
+            <span style="position:absolute; right:10px; cursor:pointer; font-size:16px;" onclick="document.getElementById('ordFilterDuePicker').showPicker()">📅</span>
+            <input type="date" id="ordFilterDuePicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncFilterDate(this, 'ordFilterDue')" />
+          </div>
         </div>
       </div>
 
@@ -245,7 +253,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div class="form-group"><label>Тип</label><select id="ordType"><option value="own">Своё</option><option value="contract">Подряд</option></select></div>
   </div>
   
-  <!-- Умные поля ввода дат и времени -->
   <div class="row-2">
     <div class="form-group">
       <label>Дата сдачи</label>
@@ -334,7 +341,7 @@ function toggleTheme() {
 }
 initTheme();
 
-// ФУНКЦИИ ДЛЯ РУЧНОГО ВВОДА ДАТ
+// Универсальная маска для дат
 function maskDate(input) {
   let val = input.value.replace(/\D/g, '');
   if (val.length > 8) val = val.slice(0, 8);
@@ -362,6 +369,17 @@ function maskTime(input) {
 
 function syncTimePicker(picker) {
   document.getElementById('ordDueTime').value = picker.value.slice(0, 5);
+}
+
+// Синхронизация для фильтров
+function syncFilterDate(picker, textId) {
+  if (!picker.value) {
+    document.getElementById(textId).value = '';
+  } else {
+    const parts = picker.value.split('-');
+    document.getElementById(textId).value = `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+  renderOrders();
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -535,8 +553,21 @@ function renderOrders() {
   const type = document.getElementById('ordFilterType').value;
   const day = document.getElementById('ordFilterDay').value;
   
-  const filterCreated = document.getElementById('ordFilterCreated').value;
-  const filterDue = document.getElementById('ordFilterDue').value;
+  const createdRaw = document.getElementById('ordFilterCreated').value.trim();
+  const dueRaw = document.getElementById('ordFilterDue').value.trim();
+
+  // Перевод ДД.ММ.ГГГГ в YYYY-MM-DD для сравнения
+  let filterCreated = null;
+  if (createdRaw && createdRaw.includes('.')) {
+    const parts = createdRaw.split('.');
+    if (parts.length === 3) filterCreated = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+  }
+  
+  let filterDue = null;
+  if (dueRaw && dueRaw.includes('.')) {
+    const parts = dueRaw.split('.');
+    if (parts.length === 3) filterDue = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+  }
 
   const today = new Date(); today.setHours(0,0,0,0);
   const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
@@ -751,7 +782,6 @@ function openOrderModal(id = null) {
     document.getElementById('ordNumber').value = o.number; 
     document.getElementById('ordType').value = o.order_type || 'own';
     
-    // Конвертация даты из YYYY-MM-DD в ДД.ММ.ГГГГ
     if (o.due_date) {
       const parts = o.due_date.split('-');
       document.getElementById('ordDueDate').value = `${parts[2]}.${parts[1]}.${parts[0]}`;
