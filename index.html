@@ -77,6 +77,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
 .client-info-box{background:var(--bg);border:1px solid var(--border);padding:10px;border-radius:10px;font-size:13px;margin-bottom:12px;line-height:1.5}
 .cat-header{font-size:13px;font-weight:800;color:var(--primary);text-transform:uppercase;margin:16px 0 8px}
 .card-actions{display:grid; gap:8px; margin-top:12px;}
+/* Скрываем стрелочку у datalist */
+input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 </style>
 </head>
 <body>
@@ -142,10 +144,29 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
           <option value="0">Воскресенье</option>
         </select>
       </div>
+      
+      <!-- Обновленные фильтры дат -->
       <div class="filter-row">
-        <input type="date" id="ordFilterDateFrom" onchange="renderOrders()" style="flex:1" title="Дата с" />
-        <input type="date" id="ordFilterDateTo" onchange="renderOrders()" style="flex:1" title="Дата по" />
+        <div style="flex:1">
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Заведение (с)</label>
+          <input type="date" id="ordFilterCreatedFrom" onchange="renderOrders()" style="padding:8px;" />
+        </div>
+        <div style="flex:1">
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Заведение (по)</label>
+          <input type="date" id="ordFilterCreatedTo" onchange="renderOrders()" style="padding:8px;" />
+        </div>
       </div>
+      <div class="filter-row">
+        <div style="flex:1">
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Сдача (с)</label>
+          <input type="date" id="ordFilterDueFrom" onchange="renderOrders()" style="padding:8px;" />
+        </div>
+        <div style="flex:1">
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Сдача (по)</label>
+          <input type="date" id="ordFilterDueTo" onchange="renderOrders()" style="padding:8px;" />
+        </div>
+      </div>
+
       <div class="filter-row">
         <input type="text" id="ordSearch" placeholder="Поиск по номеру, клиенту..." oninput="renderOrders()" style="flex:1;" />
         <button class="btn btn-primary" id="btnAddOrder" onclick="openOrderModal()">+ Заказ</button>
@@ -181,7 +202,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
     <div id="analyticsContent"></div>
   </section>
 
-  <!-- Вкладка ЖУРНАЛ (бывшая История) -->
   <section id="tab-history" class="hidden">
     <div class="filter-panel">
       <h3 style="margin-top:0">Журнал</h3>
@@ -236,9 +256,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
     <div class="form-group"><label>Тип</label><select id="ordType"><option value="own">Своё</option><option value="contract">Подряд</option></select></div>
   </div>
   <div class="row-2">
-    <!-- Ручной ввод дат -->
-    <div class="form-group"><label>Дата сдачи (ДД.ММ.ГГГГ)</label><input type="text" id="ordDueDate" placeholder="ДД.ММ.ГГГГ" /></div>
-    <div class="form-group"><label>Время сдачи (ЧЧ:ММ)</label><input type="text" id="ordDueTime" placeholder="ЧЧ:ММ" /></div>
+    <!-- Возвращены стандартные date и time -->
+    <div class="form-group"><label>Дата сдачи</label><input type="date" id="ordDueDate" /></div>
+    <div class="form-group"><label>Время сдачи</label><input type="time" id="ordDueTime" /></div>
   </div>
   <div class="form-group">
     <label>Клиент</label>
@@ -292,6 +312,8 @@ const THEME_KEY = 'print_crm_theme';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [] };
 let draftOrderItems = [];
+
+const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
@@ -369,7 +391,6 @@ async function handleLoginSuccess(email) {
   document.getElementById('btnAddOrder').style.display = isManager ? 'flex' : 'none';
   document.getElementById('nav-history').classList.toggle('hidden', !isBoss);
   
-  // Фикс кнопки добавления сотрудников
   const staffForm = document.getElementById('addStaffForm');
   if (isBoss) staffForm.classList.remove('hidden');
   else staffForm.classList.add('hidden');
@@ -432,19 +453,24 @@ function renderHistory() {
     let desc = '';
     const oldD = h.old_data || {}; const newD = h.new_data || {};
     if (h.table_name === 'orders') {
-      if (h.action === 'UPDATE') desc = oldD.status !== newD.status ? `Статус заказа изменен: ${oldD.status} → ${newD.status}` : `Заказ обновлен`;
+      if (h.action === 'UPDATE') {
+        if (oldD.status !== newD.status) desc = `Статус заказа: ${stTranslate[oldD.status] || oldD.status} → ${stTranslate[newD.status] || newD.status}`;
+        else desc = `Заказ обновлен`;
+      }
       else if (h.action === 'INSERT') desc = `Создан новый заказ №${newD.number}`;
       else if (h.action === 'DELETE') desc = `Удален заказ №${oldD.number}`;
     } else if (h.table_name === 'order_items') {
       if (h.action === 'UPDATE') {
-        if (oldD.status !== newD.status) desc = `Позиция "${newD.item_name}" изменена: ${oldD.status} → ${newD.status}`;
+        if (oldD.status !== newD.status) desc = `Позиция "${newD.item_name}": ${stTranslate[oldD.status] || oldD.status} → ${stTranslate[newD.status] || newD.status}`;
         else if (oldD.item_name !== newD.item_name) desc = `Позиция переименована: "${oldD.item_name}" → "${newD.item_name}"`;
         else desc = `Позиция "${newD.item_name}" отредактирована`;
       } else if (h.action === 'INSERT') desc = `Добавлена позиция "${newD.item_name}"`;
       else if (h.action === 'DELETE') desc = `Удалена позиция "${oldD.item_name}"`;
     }
     
-    const user = h.changed_by || 'Система';
+    // Если changed_by содержит UUID (старые записи), пишем "Система"
+    let user = h.changed_by || 'Система';
+    if (user.length > 30) user = 'Система (авто)';
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.changed_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
@@ -457,8 +483,11 @@ function renderStockLogs() {
   const el = document.getElementById('journalStockList');
   if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
   el.innerHTML = state.stockLogs.map(log => {
+    let user = log.changed_by || 'Система';
+    if (user.length > 30) user = 'Система (авто)';
+    
     return `<div class="card" style="padding:10px; margin-bottom:8px">
-      <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${log.changed_by || 'Система'}</b></div>
+      <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
       <div style="font-size:14px; font-weight:600; color:var(--danger)">Списание: ${log.qty} лист. ${log.material_name}</div>
       <div style="font-size:12px; color:var(--muted)">по заказу №${log.order_number}</div>
     </div>`;
@@ -471,8 +500,11 @@ function renderOrders() {
   const mgr = document.getElementById('ordFilterManager').value;
   const type = document.getElementById('ordFilterType').value;
   const day = document.getElementById('ordFilterDay').value;
-  const dateFrom = document.getElementById('ordFilterDateFrom').value;
-  const dateTo = document.getElementById('ordFilterDateTo').value;
+  
+  const createdFrom = document.getElementById('ordFilterCreatedFrom').value;
+  const createdTo = document.getElementById('ordFilterCreatedTo').value;
+  const dueFrom = document.getElementById('ordFilterDueFrom').value;
+  const dueTo = document.getElementById('ordFilterDueTo').value;
 
   const today = new Date(); today.setHours(0,0,0,0);
   const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
@@ -485,18 +517,28 @@ function renderOrders() {
     if (mgr !== 'ALL' && o.manager !== mgr) return false;
     if (type !== 'ALL' && o.order_type !== type) return false;
 
+    // Фильтр по дате заведения
+    if (createdFrom || createdTo) {
+      if (!o.created_at) return false;
+      const cDate = new Date(o.created_at).toLocaleDateString('en-CA'); 
+      if (createdFrom && cDate < createdFrom) return false;
+      if (createdTo && cDate > createdTo) return false;
+    }
+
+    // Фильтр по дате сдачи
+    if (dueFrom || dueTo) {
+      if (!o.due_date) return false;
+      if (dueFrom && o.due_date < dueFrom) return false;
+      if (dueTo && o.due_date > dueTo) return false;
+    }
+
     if (o.due_date) {
       const dueDate = new Date(o.due_date + 'T00:00:00');
-      
       if (day === 'today' && dueDate.getTime() !== today.getTime()) return false;
       if (day === 'tomorrow' && dueDate.getTime() !== tomorrow.getTime()) return false;
       if (day === 'overdue' && (dueDate < today || ['ready', 'issued'].includes(o.status))) return false;
       if (['0','1','2','3','4','5','6'].includes(day) && dueDate.getDay().toString() !== day) return false;
-      
-      const orderDateStr = dueDate.toISOString().split('T')[0];
-      if (dateFrom && orderDateStr < dateFrom) return false;
-      if (dateTo && orderDateStr > dateTo) return false;
-    } else if (day !== 'ALL' || dateFrom || dateTo) {
+    } else if (day !== 'ALL') {
       return false; 
     }
     return true;
@@ -680,13 +722,7 @@ function openOrderModal(id = null) {
     document.getElementById('ordNumber').value = o.number; 
     document.getElementById('ordType').value = o.order_type || 'own';
     
-    // Конвертация даты для ручного ввода
-    if (o.due_date) {
-      const d = new Date(o.due_date + 'T00:00:00');
-      document.getElementById('ordDueDate').value = `${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;
-    } else {
-      document.getElementById('ordDueDate').value = '';
-    }
+    document.getElementById('ordDueDate').value = o.due_date || '';
     document.getElementById('ordDueTime').value = o.due_time ? o.due_time.slice(0,5) : '';
     
     document.getElementById('ordComment').value = o.comment || ''; 
@@ -700,8 +736,7 @@ function openOrderModal(id = null) {
     document.getElementById('ordNumber').value = Math.floor(Math.random() * 9000) + 1000;
     document.getElementById('ordType').value = 'own';
     
-    const today = new Date();
-    document.getElementById('ordDueDate').value = `${String(today.getDate()).padStart(2,'0')}.${String(today.getMonth()+1).padStart(2,'0')}.${today.getFullYear()}`;
+    document.getElementById('ordDueDate').value = new Date().toLocaleDateString('en-CA');
     document.getElementById('ordDueTime').value = '18:00';
     
     document.getElementById('ordComment').value = ''; 
@@ -743,8 +778,7 @@ function renderDraftItems() {
   const container = document.getElementById('orderItemsContainer');
   container.innerHTML = draftOrderItems.map((item, idx) => {
     const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
-    const stMap = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
-    const stOptions = Object.entries(stMap).map(([k,v]) => `<option value="${k}" ${k===item.status?'selected':''}>${v}</option>`).join('');
+    const stOptions = Object.entries(stTranslate).map(([k,v]) => `<option value="${k}" ${k===item.status?'selected':''}>${v}</option>`).join('');
     return `<div class="item-block">
       <div class="item-block-header"><span>Позиция ${idx + 1}</span><div style="display:flex;gap:6px"><select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select><button class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button></div></div>
       <div class="row-2" style="margin-bottom:8px"><input type="text" placeholder="Изделие (Визитки) *" value="${item.item_name}" oninput="updateDraftItem(${idx}, 'item_name', this.value)" /><input type="text" placeholder="Формат (A4, 90x50)" value="${item.format}" oninput="updateDraftItem(${idx}, 'format', this.value)" /></div>
@@ -776,19 +810,6 @@ async function saveOrder() {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
   }
   
-  const rawDate = document.getElementById('ordDueDate').value.trim();
-  const rawTime = document.getElementById('ordDueTime').value.trim();
-  
-  let dueDate = null;
-  if (rawDate) {
-    if (rawDate.includes('.')) {
-      const parts = rawDate.split('.');
-      if (parts.length === 3) dueDate = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-    } else if (rawDate.includes('-')) {
-      dueDate = rawDate;
-    }
-  }
-  
   const btn = document.getElementById('btnSaveOrder'); 
   btn.disabled = true; btn.textContent = 'Сохранение...';
   
@@ -798,8 +819,8 @@ async function saveOrder() {
       order_type: document.getElementById('ordType').value,
       client_id: clientId, 
       manager: state.user.name, 
-      due_date: dueDate, 
-      due_time: rawTime || null,
+      due_date: document.getElementById('ordDueDate').value || null, 
+      due_time: document.getElementById('ordDueTime').value || null,
       comment: document.getElementById('ordComment').value.trim() 
     };
     
