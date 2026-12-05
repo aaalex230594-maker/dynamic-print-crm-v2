@@ -159,7 +159,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       </div>
 
       <div class="filter-row">
-        <input type="text" id="ordSearch" placeholder="Поиск по номеру, клиенту..." oninput="renderOrders()" style="flex:1;" />
+        <input type="text" id="ordSearch" placeholder="Поиск: номер, клиент, изделие, сумма..." oninput="renderOrders()" style="flex:1;" />
         <button class="btn btn-primary" id="btnAddOrder" onclick="openOrderModal()">+ Заказ</button>
       </div>
       
@@ -243,7 +243,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <h3 id="orderModalTitle" style="margin-top:0">Новый заказ</h3>
   <input type="hidden" id="editOrderId" />
   
-  <!-- Только номер, тип убрали -->
   <div class="row-2">
     <div class="form-group"><label>Номер заказа</label><input type="text" id="ordNumber" /></div>
   </div>
@@ -540,7 +539,7 @@ function renderStockLogs() {
 }
 
 function renderOrders() {
-  const q = document.getElementById('ordSearch').value.toLowerCase();
+  const q = document.getElementById('ordSearch').value.toLowerCase().trim();
   const st = document.getElementById('ordFilterStatus').value;
   const mgr = document.getElementById('ordFilterManager').value;
   const day = document.getElementById('ordFilterDay').value;
@@ -566,7 +565,19 @@ function renderOrders() {
   const filtered = state.orders.filter(o => {
     const cName = o.clients ? o.clients.name.toLowerCase() : '';
     
-    if (q && !o.number.toLowerCase().includes(q) && !cName.includes(q)) return false;
+    // УЛУЧШЕННЫЙ ПОИСК
+    if (q) {
+      const items = o.order_items || [];
+      const totalSum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
+      
+      const matchNumber = o.number.toLowerCase().includes(q);
+      const matchClient = cName.includes(q);
+      const matchSum = totalSum.toString().includes(q);
+      const matchItem = items.some(item => (item.item_name || '').toLowerCase().includes(q));
+      
+      if (!matchNumber && !matchClient && !matchSum && !matchItem) return false;
+    }
+
     if (st !== 'ALL' && o.status !== st) return false;
     if (mgr !== 'ALL' && o.manager !== mgr) return false;
 
@@ -607,7 +618,6 @@ function renderOrders() {
     const itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => {
       const matName = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.name || 'Материал удален') : (item.material_manual || 'Без материала');
       
-      // Отображение типа позиции
       const typeBadge = item.item_type === 'sub' 
         ? `<span style="color:var(--warning); font-size:10px; border:1px solid var(--warning); padding:1px 4px; border-radius:4px; margin-left:5px;">Переразмещение</span>` 
         : `<span style="color:var(--primary); font-size:10px; border:1px solid var(--primary); padding:1px 4px; border-radius:4px; margin-left:5px;">Своё пр-во</span>`;
@@ -898,7 +908,6 @@ async function saveOrder() {
   btn.disabled = true; btn.textContent = 'Сохранение...';
   
   try {
-    // Убрали order_type из объекта, так как он больше не нужен на уровне заказа
     const orderData = { 
       number: document.getElementById('ordNumber').value, 
       client_id: clientId, 
