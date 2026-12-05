@@ -529,10 +529,12 @@ function renderHistory() {
     }
     
     let user = h.changed_by || 'Система';
+    
+    // УМНЫЙ ПОИСК ПОЛЬЗОВАТЕЛЯ (если пришел ID или Email)
     if (user.length > 30) {
-        const staff = state.staffList.find(s => s.id === user);
+        const staff = state.staffList.find(s => s.id === user || s.email === user);
         if (staff) user = staff.name;
-        else user = 'Система (ID)';
+        else user = 'Сотрудник';
     }
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
@@ -547,10 +549,11 @@ function renderStockLogs() {
   if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
   el.innerHTML = state.stockLogs.map(log => {
     let user = log.changed_by || 'Система';
+    
     if (user.length > 30) {
-        const staff = state.staffList.find(s => s.id === user);
+        const staff = state.staffList.find(s => s.id === user || s.email === user);
         if (staff) user = staff.name;
-        else user = 'Система (ID)';
+        else user = 'Сотрудник';
     }
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
@@ -693,7 +696,6 @@ function renderOrders() {
           }
       }
 
-      // Блок справа (статус или переключатель "Привезли")
       let statusBlock = `<span class="status-badge ${stClass[item.status]}" style="font-size:10px;padding:2px 6px">${stMap[item.status]}</span>`;
       
       if (item.item_type === 'sub' && item.status === 'in_queue') {
@@ -1008,7 +1010,6 @@ function renderDraftItems() {
   }, 10);
 }
 
-// ФУНКЦИЯ ПРИНУДИТЕЛЬНОГО ОБНОВЛЕНИЯ СУММЫ
 function calcItemSum(idx) {
   const sumEl = document.getElementById(`item-sum-${idx}`);
   if (sumEl) {
@@ -1085,7 +1086,6 @@ async function saveOrder() {
       }]);
     }
 
-    // УДАЛЯЕМ ВСЕ СТАРЫЕ ПОЗИЦИИ И ЗАПИСЫВАЕМ ЗАНОВО (для избежания ошибок null)
     if (id) {
       const { error: delErr } = await db.from('order_items').delete().eq('order_id', id);
       if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
@@ -1145,7 +1145,6 @@ async function saveAsTemplate() {
 
 async function togglePaid(id, currentStatus) { await db.from('orders').update({ is_paid: !currentStatus }).eq('id', id); await loadAllData(); }
 
-// СМЕНА СТАТУСА ОТДЕЛЬНОЙ ПОЗИЦИИ
 async function changeItemStatus(itemId, orderId, newStatus) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
@@ -1154,7 +1153,6 @@ async function changeItemStatus(itemId, orderId, newStatus) {
 
   let updateData = { status: newStatus };
 
-  // Списание бумаги при переходе в "В печати"
   if (newStatus === 'in_work' && item.status !== 'in_work' && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
       try {
           const mat = state.materials.find(m => m.id === item.material_id);
@@ -1179,14 +1177,12 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   await recalculateOrderStatus(orderId);
 }
 
-// ПЕРЕКЛЮЧАТЕЛЬ "ПРИВЕЗЛИ"
 async function toggleDelivered(itemId, orderId, currentStatus) {
   const newStatus = !currentStatus;
   await db.from('order_items').update({ is_delivered: newStatus }).eq('id', itemId);
   await recalculateOrderStatus(orderId);
 }
 
-// СТОП ДЛЯ ОТДЕЛЬНОЙ ПОЗИЦИИ
 async function toggleItemStop(itemId, orderId) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
@@ -1194,13 +1190,11 @@ async function toggleItemStop(itemId, orderId) {
   if (!item) return;
 
   if (item.status === 'stop') {
-      // Снимаем стоп с позиции
       await db.from('order_items').update({ status: item.prev_status || 'new', prev_status: null }).eq('id', itemId);
       await db.from('history').insert([{
           table_name: 'order_items', action: 'UPDATE', old_data: { status: 'stop' }, new_data: { status: item.prev_status || 'new', item_name: item.item_name }, changed_by: state.user.name
       }]);
   } else {
-      // Ставим позицию на стоп
       await db.from('order_items').update({ status: 'stop', prev_status: item.status }).eq('id', itemId);
       await db.from('history').insert([{
           table_name: 'order_items', action: 'UPDATE', old_data: { status: item.status }, new_data: { status: 'stop', item_name: item.item_name }, changed_by: state.user.name
@@ -1210,7 +1204,6 @@ async function toggleItemStop(itemId, orderId) {
   await recalculateOrderStatus(orderId);
 }
 
-// ПЕРЕСЧЕТ ОБЩЕГО СТАТУСА ЗАКАЗА
 async function recalculateOrderStatus(orderId) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
@@ -1224,13 +1217,11 @@ async function recalculateOrderStatus(orderId) {
   if (statuses.includes('stop')) {
       newOrderStatus = 'stop';
   } else {
-      // Иерархия статусов
       const rankMap = { new: 0, in_queue: 1, in_work: 2, post: 3, ready: 4, issued: 5 };
       let minRank = 99;
       
       items.forEach(item => {
           let r = rankMap[item.status] ?? 0;
-          // Если это переразмещение и привезли, считаем что оно готово к постобработке (ранг 2)
           if (item.item_type === 'sub' && item.status === 'in_queue' && item.is_delivered) {
               r = 2; 
           }
@@ -1260,13 +1251,11 @@ async function recalculateOrderStatus(orderId) {
   await loadAllData();
 }
 
-// СТОП ДЛЯ ВСЕГО ЗАКАЗА
 async function toggleOrderStop(orderId, currentStatus) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
 
   if (currentStatus === 'stop') {
-      // Снятие стопа со всего заказа
       const stoppedItems = order.order_items.filter(i => i.status === 'stop');
       
       for (const item of stoppedItems) {
@@ -1299,7 +1288,6 @@ async function toggleOrderStop(orderId, currentStatus) {
       }]);
 
   } else {
-      // Постановка всего заказа на стоп
       await db.from('orders').update({ status: 'stop', prev_status: currentStatus }).eq('id', orderId);
       
       const activeItems = order.order_items.filter(i => i.status !== 'stop');
