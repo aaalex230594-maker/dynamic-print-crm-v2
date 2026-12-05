@@ -77,7 +77,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
 .client-info-box{background:var(--bg);border:1px solid var(--border);padding:10px;border-radius:10px;font-size:13px;margin-bottom:12px;line-height:1.5}
 .cat-header{font-size:13px;font-weight:800;color:var(--primary);text-transform:uppercase;margin:16px 0 8px}
 .card-actions{display:grid; gap:8px; margin-top:12px;}
-/* Скрываем стрелочку у datalist */
 input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 </style>
 </head>
@@ -145,25 +144,15 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         </select>
       </div>
       
-      <!-- Обновленные фильтры дат -->
+      <!-- Исправленные фильтры -->
       <div class="filter-row">
         <div style="flex:1">
-          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Заведение (с)</label>
-          <input type="date" id="ordFilterCreatedFrom" onchange="renderOrders()" style="padding:8px;" />
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Дата заведения</label>
+          <input type="date" id="ordFilterCreated" onchange="renderOrders()" style="padding:8px;" />
         </div>
         <div style="flex:1">
-          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Заведение (по)</label>
-          <input type="date" id="ordFilterCreatedTo" onchange="renderOrders()" style="padding:8px;" />
-        </div>
-      </div>
-      <div class="filter-row">
-        <div style="flex:1">
-          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Сдача (с)</label>
-          <input type="date" id="ordFilterDueFrom" onchange="renderOrders()" style="padding:8px;" />
-        </div>
-        <div style="flex:1">
-          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Сдача (по)</label>
-          <input type="date" id="ordFilterDueTo" onchange="renderOrders()" style="padding:8px;" />
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Дата сдачи</label>
+          <input type="date" id="ordFilterDue" onchange="renderOrders()" style="padding:8px;" />
         </div>
       </div>
 
@@ -255,11 +244,27 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div class="form-group"><label>Номер</label><input type="text" id="ordNumber" /></div>
     <div class="form-group"><label>Тип</label><select id="ordType"><option value="own">Своё</option><option value="contract">Подряд</option></select></div>
   </div>
+  
+  <!-- Умные поля ввода дат и времени -->
   <div class="row-2">
-    <!-- Возвращены стандартные date и time -->
-    <div class="form-group"><label>Дата сдачи</label><input type="date" id="ordDueDate" /></div>
-    <div class="form-group"><label>Время сдачи</label><input type="time" id="ordDueTime" /></div>
+    <div class="form-group">
+      <label>Дата сдачи</label>
+      <div style="position:relative; display:flex; align-items:center;">
+        <input type="text" id="ordDueDate" placeholder="ДД.ММ.ГГГГ" oninput="maskDate(this)" style="padding-right: 40px;" />
+        <span style="position:absolute; right:12px; cursor:pointer; font-size:18px;" onclick="document.getElementById('ordDueDatePicker').showPicker()">📅</span>
+        <input type="date" id="ordDueDatePicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncDatePicker(this)" />
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Время сдачи</label>
+      <div style="position:relative; display:flex; align-items:center;">
+        <input type="text" id="ordDueTime" placeholder="ЧЧ:ММ" oninput="maskTime(this)" style="padding-right: 40px;" />
+        <span style="position:absolute; right:12px; cursor:pointer; font-size:18px;" onclick="document.getElementById('ordDueTimePicker').showPicker()">🕒</span>
+        <input type="time" id="ordDueTimePicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncTimePicker(this)" />
+      </div>
+    </div>
   </div>
+
   <div class="form-group">
     <label>Клиент</label>
     <div style="display:flex;gap:8px">
@@ -328,6 +333,36 @@ function toggleTheme() {
   document.getElementById('themeToggleBtn').textContent = next === 'dark' ? '☀️' : '🌙';
 }
 initTheme();
+
+// ФУНКЦИИ ДЛЯ РУЧНОГО ВВОДА ДАТ
+function maskDate(input) {
+  let val = input.value.replace(/\D/g, '');
+  if (val.length > 8) val = val.slice(0, 8);
+  let formatted = '';
+  if (val.length > 0) formatted += val.slice(0, 2);
+  if (val.length > 2) formatted += '.' + val.slice(2, 4);
+  if (val.length > 4) formatted += '.' + val.slice(4, 8);
+  input.value = formatted;
+}
+
+function syncDatePicker(picker) {
+  if (!picker.value) return;
+  const parts = picker.value.split('-');
+  document.getElementById('ordDueDate').value = `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
+
+function maskTime(input) {
+  let val = input.value.replace(/\D/g, '');
+  if (val.length > 4) val = val.slice(0, 4);
+  let formatted = '';
+  if (val.length > 0) formatted += val.slice(0, 2);
+  if (val.length > 2) formatted += ':' + val.slice(2, 4);
+  input.value = formatted;
+}
+
+function syncTimePicker(picker) {
+  document.getElementById('ordDueTime').value = picker.value.slice(0, 5);
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   try {
@@ -468,7 +503,6 @@ function renderHistory() {
       else if (h.action === 'DELETE') desc = `Удалена позиция "${oldD.item_name}"`;
     }
     
-    // Если changed_by содержит UUID (старые записи), пишем "Система"
     let user = h.changed_by || 'Система';
     if (user.length > 30) user = 'Система (авто)';
     
@@ -501,10 +535,8 @@ function renderOrders() {
   const type = document.getElementById('ordFilterType').value;
   const day = document.getElementById('ordFilterDay').value;
   
-  const createdFrom = document.getElementById('ordFilterCreatedFrom').value;
-  const createdTo = document.getElementById('ordFilterCreatedTo').value;
-  const dueFrom = document.getElementById('ordFilterDueFrom').value;
-  const dueTo = document.getElementById('ordFilterDueTo').value;
+  const filterCreated = document.getElementById('ordFilterCreated').value;
+  const filterDue = document.getElementById('ordFilterDue').value;
 
   const today = new Date(); today.setHours(0,0,0,0);
   const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
@@ -517,19 +549,16 @@ function renderOrders() {
     if (mgr !== 'ALL' && o.manager !== mgr) return false;
     if (type !== 'ALL' && o.order_type !== type) return false;
 
-    // Фильтр по дате заведения
-    if (createdFrom || createdTo) {
+    // Фильтр по конкретной дате заведения
+    if (filterCreated) {
       if (!o.created_at) return false;
       const cDate = new Date(o.created_at).toLocaleDateString('en-CA'); 
-      if (createdFrom && cDate < createdFrom) return false;
-      if (createdTo && cDate > createdTo) return false;
+      if (cDate !== filterCreated) return false;
     }
 
-    // Фильтр по дате сдачи
-    if (dueFrom || dueTo) {
-      if (!o.due_date) return false;
-      if (dueFrom && o.due_date < dueFrom) return false;
-      if (dueTo && o.due_date > dueTo) return false;
+    // Фильтр по конкретной дате сдачи
+    if (filterDue) {
+      if (!o.due_date || o.due_date !== filterDue) return false;
     }
 
     if (o.due_date) {
@@ -722,7 +751,13 @@ function openOrderModal(id = null) {
     document.getElementById('ordNumber').value = o.number; 
     document.getElementById('ordType').value = o.order_type || 'own';
     
-    document.getElementById('ordDueDate').value = o.due_date || '';
+    // Конвертация даты из YYYY-MM-DD в ДД.ММ.ГГГГ
+    if (o.due_date) {
+      const parts = o.due_date.split('-');
+      document.getElementById('ordDueDate').value = `${parts[2]}.${parts[1]}.${parts[0]}`;
+    } else {
+      document.getElementById('ordDueDate').value = '';
+    }
     document.getElementById('ordDueTime').value = o.due_time ? o.due_time.slice(0,5) : '';
     
     document.getElementById('ordComment').value = o.comment || ''; 
@@ -736,7 +771,8 @@ function openOrderModal(id = null) {
     document.getElementById('ordNumber').value = Math.floor(Math.random() * 9000) + 1000;
     document.getElementById('ordType').value = 'own';
     
-    document.getElementById('ordDueDate').value = new Date().toLocaleDateString('en-CA');
+    const today = new Date();
+    document.getElementById('ordDueDate').value = `${String(today.getDate()).padStart(2,'0')}.${String(today.getMonth()+1).padStart(2,'0')}.${today.getFullYear()}`;
     document.getElementById('ordDueTime').value = '18:00';
     
     document.getElementById('ordComment').value = ''; 
@@ -810,6 +846,19 @@ async function saveOrder() {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
   }
   
+  const rawDate = document.getElementById('ordDueDate').value.trim();
+  const rawTime = document.getElementById('ordDueTime').value.trim();
+  
+  let dueDate = null;
+  if (rawDate) {
+    if (rawDate.includes('.')) {
+      const parts = rawDate.split('.');
+      if (parts.length === 3) dueDate = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+    } else if (rawDate.includes('-')) {
+      dueDate = rawDate;
+    }
+  }
+  
   const btn = document.getElementById('btnSaveOrder'); 
   btn.disabled = true; btn.textContent = 'Сохранение...';
   
@@ -819,8 +868,8 @@ async function saveOrder() {
       order_type: document.getElementById('ordType').value,
       client_id: clientId, 
       manager: state.user.name, 
-      due_date: document.getElementById('ordDueDate').value || null, 
-      due_time: document.getElementById('ordDueTime').value || null,
+      due_date: dueDate, 
+      due_time: rawTime || null,
       comment: document.getElementById('ordComment').value.trim() 
     };
     
