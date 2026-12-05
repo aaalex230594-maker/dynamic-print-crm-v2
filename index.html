@@ -637,9 +637,17 @@ function renderOrders() {
           if (item.status === 'new' && isManager) {
               itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`;
           }
-          if (item.status === 'in_queue' && isProd) {
-              itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_work')">В печать</button>`;
+          
+          if (item.status === 'in_queue') {
+              if (isProd && item.item_type !== 'sub') {
+                  itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_work')">В печать</button>`;
+              }
+              if (isProd || isManager) {
+                  itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
+                  itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
+              }
           }
+
           if (item.status === 'in_work' && isProd) {
               itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
           }
@@ -830,7 +838,7 @@ function openOrderModal(id = null) {
     
     const today = new Date();
     document.getElementById('ordDueDate').value = `${String(today.getDate()).padStart(2,'0')}.${String(today.getMonth()+1).padStart(2,'0')}.${today.getFullYear()}`;
-    document.getElementById('ordDueTime').value = ''; // Убрали 18:00 по умолчанию
+    document.getElementById('ordDueTime').value = ''; 
     
     taComment.value = ''; 
     
@@ -842,7 +850,6 @@ function openOrderModal(id = null) {
   onClientSelectChange(); 
   renderDraftItems(); 
   
-  // Автоподстройка высоты textarea при открытии
   setTimeout(() => {
       document.querySelectorAll('#orderModal textarea').forEach(ta => {
           ta.style.height = '';
@@ -942,7 +949,7 @@ function renderDraftItems() {
         </div>
         <div class="form-group" style="margin-bottom:0">
           <label style="font-size:11px;color:var(--muted)">Сумма</label>
-          <div style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">
+          <div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">
             ${(item.qty * item.price).toLocaleString('ru-RU')} ₽
           </div>
         </div>
@@ -968,6 +975,16 @@ function renderDraftItems() {
 function updateDraftItem(idx, field, val) {
   if (field === 'qty' || field === 'price' || field === 'spent_sheets') val = Number(val) || 0;
   draftOrderItems[idx][field] = val;
+
+  if (field === 'qty' || field === 'price') {
+      const sumEl = document.getElementById(`item-sum-${idx}`);
+      if (sumEl) {
+          const q = Number(draftOrderItems[idx].qty) || 0;
+          const p = Number(draftOrderItems[idx].price) || 0;
+          sumEl.textContent = (q * p).toLocaleString('ru-RU') + ' ₽';
+      }
+  }
+
   if (field === 'material_id') { draftOrderItems[idx].material_manual = ''; renderDraftItems(); } else { calcTotal(); }
 }
 
@@ -1058,6 +1075,7 @@ async function saveOrder() {
         itemsToUpdate.push(itemData);
         currentItemIds.push(item.id);
       } else {
+        delete itemData.id;
         itemsToInsert.push(itemData);
       }
     });
