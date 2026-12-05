@@ -529,8 +529,12 @@ function renderHistory() {
     }
     
     let user = h.changed_by || 'Система';
-    // Проверка на UUID (длинная строка), если это ID - маскируем
-    if (user.length > 30) user = 'Система (авто)';
+    // Если changed_by все еще UUID (длинная строка), ищем сотрудника по ID
+    if (user.length > 30) {
+        const staff = state.staffList.find(s => s.id === user);
+        if (staff) user = staff.name;
+        else user = 'Система (ID)';
+    }
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.changed_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
@@ -544,7 +548,11 @@ function renderStockLogs() {
   if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
   el.innerHTML = state.stockLogs.map(log => {
     let user = log.changed_by || 'Система';
-    if (user.length > 30) user = 'Система (авто)';
+    if (user.length > 30) {
+        const staff = state.staffList.find(s => s.id === user);
+        if (staff) user = staff.name;
+        else user = 'Система (ID)';
+    }
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
@@ -1063,9 +1071,7 @@ async function saveOrder() {
       }]);
     }
 
-    // РЕШЕНИЕ ПРОБЛЕМЫ С ДУБЛИКАТАМИ И ОШИБКОЙ NULL
-    // Удаляем все старые позиции и записываем их заново с новыми ID. 
-    // Это самый надежный способ, исключающий ошибки upsert.
+    // УДАЛЯЕМ ВСЕ СТАРЫЕ ПОЗИЦИИ И ЗАПИСЫВАЕМ ЗАНОВО (для избежания ошибок null)
     if (id) {
       const { error: delErr } = await db.from('order_items').delete().eq('order_id', id);
       if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
@@ -1193,30 +1199,27 @@ async function recalculateOrderStatus(orderId) {
   const statuses = items.map(i => i.status);
   let newOrderStatus = 'new';
 
-  // Логика: статус заказа равен самой "отстающей" позиции, которая еще не завершена.
   if (statuses.includes('stop')) {
       newOrderStatus = 'stop';
-  } 
-  else if (statuses.every(s => s === 'issued')) {
-      newOrderStatus = 'issued';
-  } 
-  else if (statuses.every(s => ['ready', 'issued'].includes(s))) {
-      newOrderStatus = 'ready';
-  } 
-  else if (statuses.every(s => ['post', 'ready', 'issued'].includes(s))) {
-      newOrderStatus = 'post';
-  } 
-  else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) {
-      newOrderStatus = 'in_work';
-  } 
-  else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) {
-      newOrderStatus = 'in_queue';
-  } 
-  else {
-      newOrderStatus = 'new';
+  } else {
+      // Иерархия статусов (от меньшего к большему)
+      // delivered ставим на один уровень с in_queue, чтобы заказ не улетал в "В печати"
+      const rankMap = { new: 0, in_queue: 1, delivered: 1, in_work: 2, post: 3, ready: 4, issued: 5 };
+      let minRank = 99;
+      
+      items.forEach(item => {
+          const r = rankMap[item.status] ?? 0;
+          if (r < minRank) minRank = r;
+      });
+
+      if (minRank === 0) newOrderStatus = 'new';
+      else if (minRank === 1) newOrderStatus = 'in_queue';
+      else if (minRank === 2) newOrderStatus = 'in_work';
+      else if (minRank === 3) newOrderStatus = 'post';
+      else if (minRank === 4) newOrderStatus = 'ready';
+      else if (minRank === 5) newOrderStatus = 'issued';
   }
 
-  // Если заказ уже стоит на стопе (вручную), не снимаем его автоматически
   if (order.status === 'stop' && newOrderStatus !== 'stop') {
       await loadAllData();
       return;
@@ -1246,17 +1249,25 @@ async function toggleOrderStop(orderId, currentStatus) {
           await db.from('order_items').update({ status: item.prev_status || 'new', prev_status: null }).eq('id', item.id);
       }
       
-      // Пересчитываем статус заказа на основе восстановленных позиций
+      // Пересчитываем статус заказа
       const { data: updatedItems } = await db.from('order_items').select('*').eq('order_id', orderId);
       const statuses = updatedItems.map(i => i.status);
       let newOrderStatus = 'new';
       
-      if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
-      else if (statuses.every(s => ['ready', 'issued'].includes(s))) newOrderStatus = 'ready';
-      else if (statuses.every(s => ['post', 'ready', 'issued'].includes(s))) newOrderStatus = 'post';
-      else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) newOrderStatus = 'in_work';
-      else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) newOrderStatus = 'in_queue';
-      else newOrderStatus = 'new';
+      const rankMap = { new: 0, in_queue: 1, delivered: 1, in_work: 2, post: 3, ready: 4, issued: 5 };
+      let minRank = 99;
+      
+      updatedItems.forEach(item => {
+          const r = rankMap[item.status] ?? 0;
+          if (r < minRank) minRank = r;
+      });
+
+      if (minRank === 0) newOrderStatus = 'new';
+      else if (minRank === 1) newOrderStatus = 'in_queue';
+      else if (minRank === 2) newOrderStatus = 'in_work';
+      else if (minRank === 3) newOrderStatus = 'post';
+      else if (minRank === 4) newOrderStatus = 'ready';
+      else if (minRank === 5) newOrderStatus = 'issued';
 
       await db.from('orders').update({ status: newOrderStatus, prev_status: null }).eq('id', orderId);
       await db.from('history').insert([{
@@ -1265,10 +1276,8 @@ async function toggleOrderStop(orderId, currentStatus) {
 
   } else {
       // Постановка всего заказа на стоп
-      // 1. Ставим заказ на стоп
       await db.from('orders').update({ status: 'stop', prev_status: currentStatus }).eq('id', orderId);
       
-      // 2. Ставим на стоп ВСЕ позиции, которые еще не на стопе
       const activeItems = order.order_items.filter(i => i.status !== 'stop');
       for (const item of activeItems) {
           await db.from('order_items').update({ status: 'stop', prev_status: item.status }).eq('id', item.id);
