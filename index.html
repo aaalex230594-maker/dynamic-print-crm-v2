@@ -325,6 +325,28 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <div class="toolbar" style="margin-bottom:0"><button class="btn btn-outline" style="flex:1" onclick="closeModal('itemModal')">Отмена</button><button class="btn btn-primary" style="flex:1" onclick="saveItem()">Сохранить</button></div>
 </div></div>
 
+<!-- Модалка Инвентаризации -->
+<div class="modal-backdrop" id="inventoryModal"><div class="modal" style="max-width: 400px;">
+  <h3 style="margin-top:0">Инвентаризация / Приход</h3>
+  <input type="hidden" id="invItemId" />
+  <div class="form-group">
+    <label>Материал</label>
+    <div id="invItemName" style="font-weight: bold; font-size: 16px;"></div>
+  </div>
+  <div class="form-group">
+    <label>Текущий остаток</label>
+    <div id="invCurrentQty" style="font-size: 18px; color: var(--primary);"></div>
+  </div>
+  <div class="form-group">
+    <label>Введите количество (приход со знаком +, расход со знаком -)</label>
+    <input type="number" id="invAddQty" placeholder="Например: 500 или -100" step="any" />
+  </div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('inventoryModal')">Отмена</button>
+    <button class="btn btn-primary" style="flex:1" onclick="saveInventory()">Применить</button>
+  </div>
+</div></div>
+
 <script>
 const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
@@ -524,11 +546,18 @@ function renderStockLogs() {
   if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
   el.innerHTML = state.stockLogs.map(log => {
     let user = log.author_name || 'Система';
+    let typeStr = log.order_number === 'Инвентаризация' ? `<span style="color:var(--primary)">Инвентаризация</span>` : `по заказу №${log.order_number}`;
+    let qtyStr = log.qty > 0 ? `<span style="color:var(--success)">+${log.qty}</span>` : `<span style="color:var(--danger)">${log.qty}</span>`;
     
+    // Для списаний при печати qty приходит положительным, но мы знаем что это расход
+    if (log.order_number !== 'Инвентаризация') {
+        qtyStr = `<span style="color:var(--danger)">-${log.qty}</span>`;
+    }
+
     return `<div class="card" style="padding:10px; margin-bottom:8px">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
-      <div style="font-size:14px; font-weight:600; color:var(--danger)">Списание: ${log.qty} лист. ${log.material_name}</div>
-      <div style="font-size:12px; color:var(--muted)">по заказу №${log.order_number}</div>
+      <div style="font-size:14px; font-weight:600;">${log.material_name}: ${qtyStr} лист.</div>
+      <div style="font-size:12px; color:var(--muted)">${typeStr}</div>
     </div>`;
   }).join('');
 }
@@ -929,7 +958,6 @@ function renderDraftItems() {
         <div class="form-group" style="margin-bottom:0">
           <label style="font-size:11px;color:var(--muted)">Цветность</label>
           <select onchange="updateDraftItem(${idx}, 'color', this.value)">
-            <!-- Убран "Цвет", по умолчанию 4+4 -->
             <option value="4+4" ${item.color==='4+4'||!item.color?'selected':''}>4+4</option>
             <option value="4+0" ${item.color==='4+0'?'selected':''}>4+0</option>
             <option value="0+0" ${item.color==='0+0'?'selected':''}>0+0</option>
@@ -1047,13 +1075,40 @@ async function saveOrder() {
     };
     
     let orderId = id;
-    
+    let logDetails = [];
+
     if (id) { 
+      const oldOrder = state.orders.find(o => o.id === id);
+      
+      // Детальное сравнение
+      if (oldOrder.number !== orderData.number) logDetails.push(`Номер: ${oldOrder.number} → ${orderData.number}`);
+      if (oldOrder.due_date !== orderData.due_date) logDetails.push(`Дата сдачи: ${oldOrder.due_date || '—'} → ${orderData.due_date || '—'}`);
+      if (oldOrder.due_time !== orderData.due_time) logDetails.push(`Время: ${oldOrder.due_time || '—'} → ${orderData.due_time || '—'}`);
+      if (oldOrder.comment !== orderData.comment) logDetails.push(`Изменен общий комментарий`);
+
+      const oldItems = (oldOrder.order_items || []).sort((a,b)=>a.seq-b.seq);
+      draftOrderItems.forEach((newItem, idx) => {
+          const oldItem = oldItems[idx];
+          if (!oldItem) {
+              logDetails.push(`Добавлена позиция: ${newItem.item_name}`);
+          } else {
+              if (oldItem.item_name !== newItem.item_name) logDetails.push(`Поз ${idx+1}: Название ${oldItem.item_name} → ${newItem.item_name}`);
+              if (oldItem.format !== newItem.format) logDetails.push(`Поз ${idx+1}: Формат ${oldItem.format||'—'} → ${newItem.format||'—'}`);
+              if (oldItem.color !== newItem.color) logDetails.push(`Поз ${idx+1}: Цветность ${oldItem.color||'—'} → ${newItem.color||'—'}`);
+              if (oldItem.qty !== newItem.qty) logDetails.push(`Поз ${idx+1}: Тираж ${oldItem.qty} → ${newItem.qty}`);
+              if (oldItem.price !== newItem.price) logDetails.push(`Поз ${idx+1}: Цена ${oldItem.price} → ${newItem.price}`);
+              if (oldItem.material_id !== newItem.material_id || oldItem.material_manual !== newItem.material_manual) logDetails.push(`Поз ${idx+1}: Изменен материал`);
+          }
+      });
+      if (oldItems.length > draftOrderItems.length) logDetails.push(`Удалены лишние позиции`);
+
+      if (logDetails.length === 0) logDetails.push("Заказ сохранен без видимых изменений");
+
       const { error: updErr } = await db.from('orders').update(orderData).eq('id', id); 
       if (updErr) throw new Error('Ошибка обновления: ' + updErr.message);
       
       await db.from('journal_logs').insert([{
-        log_text: `Заказ №${orderData.number} обновлен`, author_name: state.user.name
+        log_text: `Заказ №${orderData.number} обновлен: ${logDetails.join(', ')}`, author_name: state.user.name
       }]);
     } else { 
       orderData.status = 'new'; 
@@ -1063,7 +1118,7 @@ async function saveOrder() {
       orderId = data[0].id; 
       
       await db.from('journal_logs').insert([{
-        log_text: `Создан новый заказ №${orderData.number}`, author_name: state.user.name
+        log_text: `Создан новый заказ №${orderData.number} (Позиций: ${draftOrderItems.length})`, author_name: state.user.name
       }]);
     }
 
@@ -1127,7 +1182,8 @@ async function saveAsTemplate() {
 async function togglePaid(id, currentStatus) { 
   const newStatus = !currentStatus;
   await db.from('orders').update({ is_paid: newStatus }).eq('id', id); 
-  await db.from('journal_logs').insert([{ log_text: `Заказ отмечен как ${newStatus ? 'ОПЛАЧЕН' : 'НЕ ОПЛАЧЕН'}`, author_name: state.user.name }]);
+  const o = state.orders.find(x => x.id === id);
+  await db.from('journal_logs').insert([{ log_text: `Заказ №${o ? o.number : '?'} отмечен как ${newStatus ? 'ОПЛАЧЕН' : 'НЕ ОПЛАЧЕН'}`, author_name: state.user.name }]);
   await loadAllData(); 
 }
 
@@ -1157,7 +1213,7 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   if (error) return alert(error.message);
 
   await db.from('journal_logs').insert([{
-      log_text: `Позиция "${item.item_name}": ${stTranslate[item.status] || item.status} → ${stTranslate[newStatus] || newStatus}`, author_name: state.user.name
+      log_text: `Заказ №${order.number}, позиция "${item.item_name}": ${stTranslate[item.status] || item.status} → ${stTranslate[newStatus] || newStatus}`, author_name: state.user.name
   }]);
 
   await recalculateOrderStatus(orderId);
@@ -1178,12 +1234,12 @@ async function toggleItemStop(itemId, orderId) {
   if (item.status === 'stop') {
       await db.from('order_items').update({ status: item.prev_status || 'new', prev_status: null }).eq('id', itemId);
       await db.from('journal_logs').insert([{
-          log_text: `Позиция "${item.item_name}": Снят стоп (возврат в ${stTranslate[item.prev_status] || item.prev_status})`, author_name: state.user.name
+          log_text: `Заказ №${order.number}, позиция "${item.item_name}": Снят стоп (возврат в ${stTranslate[item.prev_status] || item.prev_status})`, author_name: state.user.name
       }]);
   } else {
       await db.from('order_items').update({ status: 'stop', prev_status: item.status }).eq('id', itemId);
       await db.from('journal_logs').insert([{
-          log_text: `Позиция "${item.item_name}": Поставлен СТОП`, author_name: state.user.name
+          log_text: `Заказ №${order.number}, позиция "${item.item_name}": Поставлен СТОП`, author_name: state.user.name
       }]);
   }
   
@@ -1258,7 +1314,7 @@ async function toggleOrderStop(orderId, currentStatus) {
 
       await db.from('orders').update({ status: newOrderStatus, prev_status: null }).eq('id', orderId);
       await db.from('journal_logs').insert([{
-          log_text: `Заказ №${order.number}: Снят СТОП`, author_name: state.user.name
+          log_text: `Заказ №${order.number}: Снят общий СТОП`, author_name: state.user.name
       }]);
 
   } else {
@@ -1270,7 +1326,7 @@ async function toggleOrderStop(orderId, currentStatus) {
       }
 
       await db.from('journal_logs').insert([{
-          log_text: `Заказ №${order.number}: Поставлен СТОП`, author_name: state.user.name
+          log_text: `Заказ №${order.number}: Поставлен общий СТОП`, author_name: state.user.name
       }]);
   }
   await loadAllData();
@@ -1371,7 +1427,21 @@ function renderStock() {
 
   const el = document.getElementById('stockList'); if (!filtered.length) { el.innerHTML = '<div class="empty">Нет материалов</div>'; return; }
   const groups = {}; filtered.forEach(m => { const cat = m.category || 'Бумага и картон'; if (!groups[cat]) groups[cat] = []; groups[cat].push(m); });
-  el.innerHTML = Object.entries(groups).map(([cat, mats]) => `<div class="cat-header">${cat}</div>${mats.map(m => { const isLow = Number(m.qty) <= Number(m.min_qty); return `<div class="card ${isLow?'low-stock':''}"><div class="item-top"><div><strong>${m.name}</strong></div><span class="badge ${isLow?'badge-low':''}">${isLow?'МАЛО':'ОК'}</span></div><div style="font-size:18px;font-weight:700;margin-top:8px">${m.qty} <span style="font-size:12px;font-weight:normal;color:var(--muted)">лист.</span></div><div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn btn-sm btn-outline" onclick="openItemModal('${m.id}')">Изменить</button></div></div>`; }).join('')}`).join('');
+  
+  el.innerHTML = Object.entries(groups).map(([cat, mats]) => `<div class="cat-header">${cat}</div>${mats.map(m => { 
+      const isLow = Number(m.qty) <= Number(m.min_qty); 
+      return `<div class="card ${isLow?'low-stock':''}">
+        <div class="item-top">
+          <div><strong>${m.name}</strong></div>
+          <span class="badge ${isLow?'badge-low':''}">${isLow?'МАЛО':'ОК'}</span>
+        </div>
+        <div style="font-size:18px;font-weight:700;margin-top:8px">${m.qty} <span style="font-size:12px;font-weight:normal;color:var(--muted)">лист.</span></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+          <button class="btn btn-sm btn-primary" onclick="openInventoryModal('${m.id}')">Инвентаризация</button>
+          <button class="btn btn-sm btn-outline" onclick="openItemModal('${m.id}')">Изменить</button>
+        </div>
+      </div>`; 
+  }).join('')}`).join('');
 }
 
 function openItemModal(id = null) {
@@ -1386,14 +1456,42 @@ async function saveItem() {
   if (id) { 
     const { error } = await db.from('materials').update(data).eq('id', id); 
     if(error) return alert(error.message); 
-    await db.from('journal_logs').insert([{ log_text: `Изменен материал на складе: "${data.name}"`, author_name: state.user.name }]);
   }
   else { 
     const { error } = await db.from('materials').insert([data]); 
     if(error) return alert(error.message); 
-    await db.from('journal_logs').insert([{ log_text: `Добавлен материал на склад: "${data.name}"`, author_name: state.user.name }]);
   }
   closeModal('itemModal'); await loadAllData();
+}
+
+// МОДАЛКА ИНВЕНТАРИЗАЦИИ
+function openInventoryModal(id) {
+  const m = state.materials.find(x => x.id === id);
+  if (!m) return;
+  document.getElementById('invItemId').value = m.id;
+  document.getElementById('invItemName').textContent = m.name;
+  document.getElementById('invCurrentQty').textContent = `${m.qty} лист.`;
+  document.getElementById('invAddQty').value = '';
+  document.getElementById('inventoryModal').classList.add('open');
+}
+
+async function saveInventory() {
+  const id = document.getElementById('invItemId').value;
+  const addQty = Number(document.getElementById('invAddQty').value);
+  if (isNaN(addQty) || addQty === 0) return alert('Введите ненулевое количество');
+  
+  const m = state.materials.find(x => x.id === id);
+  if (!m) return;
+  
+  const newQty = Number(m.qty) + addQty;
+  
+  await db.from('materials').update({ qty: newQty }).eq('id', id);
+  await db.from('stock_logs').insert([{
+      material_id: m.id, material_name: m.name, order_number: 'Инвентаризация', qty: addQty, author_name: state.user.name
+  }]);
+  
+  closeModal('inventoryModal');
+  await loadAllData();
 }
 
 function openTemplatesModal() { renderTemplates(); document.getElementById('templatesModal').classList.add('open'); }
