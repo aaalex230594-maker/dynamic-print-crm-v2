@@ -565,7 +565,6 @@ function renderOrders() {
   const filtered = state.orders.filter(o => {
     const cName = o.clients ? o.clients.name.toLowerCase() : '';
     
-    // УЛУЧШЕННЫЙ ПОИСК
     if (q) {
       const items = o.order_items || [];
       const totalSum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
@@ -622,10 +621,13 @@ function renderOrders() {
         ? `<span style="color:var(--warning); font-size:10px; border:1px solid var(--warning); padding:1px 4px; border-radius:4px; margin-left:5px;">Переразмещение</span>` 
         : `<span style="color:var(--primary); font-size:10px; border:1px solid var(--primary); padding:1px 4px; border-radius:4px; margin-left:5px;">Своё пр-во</span>`;
 
+      const itemCommentHtml = item.comment ? `<div style="font-size:12px; color:var(--text); background:rgba(255,255,255,0.05); padding:4px 8px; border-radius:4px; margin-top:4px;"><b>💬 Позиция:</b> ${item.comment}</div>` : '';
+
       return `<div style="display:flex;justify-content:space-between;font-size:13px;border-bottom:1px dashed var(--border);padding:6px 0;">
         <div>
           <div><strong>${item.seq}. ${item.item_name}</strong> ${typeBadge}</div>
           <div style="color:var(--muted); margin-top:2px;">${item.format||''} ${item.color||''} · ${matName}</div>
+          ${itemCommentHtml}
         </div>
         <div style="text-align:right; min-width: 80px;">
           <span class="status-badge ${stClass[item.status]}" style="font-size:10px;padding:2px 6px">${stMap[item.status]}</span>
@@ -638,7 +640,7 @@ function renderOrders() {
     const dateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
     const createdStr = o.created_at ? new Date(o.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
 
-    const commentHtml = o.comment ? `<div style="margin-top:8px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word;"><strong>💬 Комментарий:</strong> ${o.comment}</div>` : '';
+    const commentHtml = o.comment ? `<div style="margin-top:8px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word;"><strong>💬 Заказ:</strong> ${o.comment}</div>` : '';
 
     let actionButtons = '';
     
@@ -844,7 +846,7 @@ function onClientSelectChange() {
 }
 
 function addOrderItemBlock() {
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 100, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false });
+  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 100, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '' });
   renderDraftItems();
 }
 
@@ -866,7 +868,13 @@ function renderDraftItems() {
       </div>
       <div class="form-group" style="margin-bottom:8px"><label style="font-size:11px;color:var(--muted)">Материал</label><select onchange="updateDraftItem(${idx}, 'material_id', this.value)">${matOptions}</select>${!item.material_id ? `<input type="text" placeholder="Или введите материал вручную" value="${item.material_manual||''}" style="margin-top:6px" oninput="updateDraftItem(${idx}, 'material_manual', this.value)" />` : ''}</div>
       <div class="row-2" style="margin-bottom:8px"><input type="number" placeholder="Тираж" value="${item.qty}" oninput="updateDraftItem(${idx}, 'qty', this.value)" /><input type="number" placeholder="Цена за шт" value="${item.price}" oninput="updateDraftItem(${idx}, 'price', this.value)" /></div>
-      <div class="row-2"><input type="number" placeholder="Расход бум. (листов)" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /><div style="display:flex;align-items:center;font-size:12px;color:var(--muted)">Сумма: <strong style="margin-left:5px;color:var(--text)">${(item.qty * item.price).toLocaleString('ru-RU')} ₽</strong></div></div>
+      <div class="row-2" style="margin-bottom:8px"><input type="number" placeholder="Расход бум. (листов)" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /><div style="display:flex;align-items:center;font-size:12px;color:var(--muted)">Сумма: <strong style="margin-left:5px;color:var(--text)">${(item.qty * item.price).toLocaleString('ru-RU')} ₽</strong></div></div>
+      
+      <!-- Поле комментария для позиции -->
+      <div class="form-group" style="margin-bottom:0; margin-top:8px;">
+        <input type="text" placeholder="Комментарий к этой позиции..." value="${item.comment || ''}" oninput="updateDraftItem(${idx}, 'comment', this.value)" style="font-size:13px; padding:8px 12px;" />
+      </div>
+
     </div>`;
   }).join('');
   calcTotal();
@@ -938,7 +946,6 @@ async function saveOrder() {
       }]);
     }
     
-    // БЕЗОПАСНОЕ РАЗДЕЛЕНИЕ НА ОБНОВЛЕНИЕ И ВСТАВКУ
     const itemsToUpdate = [];
     const itemsToInsert = [];
     const currentItemIds = [];
@@ -957,7 +964,8 @@ async function saveOrder() {
         spent_sheets: Number(item.spent_sheets) || 0,
         item_type: item.item_type || 'own',
         status: item.status || 'new',
-        paper_deducted: item.paper_deducted || false
+        paper_deducted: item.paper_deducted || false,
+        comment: item.comment || null
       };
 
       if (item.id) {
@@ -1011,7 +1019,7 @@ async function saveAsTemplate() {
       item_name: i.item_name, format: i.format, color: i.color, 
       material_id: i.material_id, material_manual: i.material_manual, 
       qty: i.qty, price: i.price, spent_sheets: i.spent_sheets, 
-      item_type: i.item_type, status: 'new', paper_deducted: false
+      item_type: i.item_type, status: 'new', paper_deducted: false, comment: i.comment || ''
   })); 
   
   const { error } = await db.from('order_templates').insert([{ name, payload }]);
