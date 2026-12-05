@@ -528,8 +528,9 @@ function renderHistory() {
       else if (h.action === 'DELETE') desc = `Удалена позиция "${oldD.item_name}"`;
     }
     
-    let user = h.changed_by || 'Сотрудник';
-    // Если ID слишком длинный, значит это UUID из Supabase. Пытаемся найти по email или выводим Сотрудник.
+    // Берем имя из новой колонки, если ее нет - из старой
+    let user = h.changed_by_name || h.changed_by || 'Система';
+    // Если это UUID, пытаемся найти по ID или почте
     if (user.length > 30) {
         const staff = state.staffList.find(s => s.id === user || s.email === user);
         if (staff) user = staff.name;
@@ -547,7 +548,7 @@ function renderStockLogs() {
   const el = document.getElementById('journalStockList');
   if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
   el.innerHTML = state.stockLogs.map(log => {
-    let user = log.changed_by || 'Сотрудник';
+    let user = log.changed_by_name || log.changed_by || 'Система';
     if (user.length > 30) {
         const staff = state.staffList.find(s => s.id === user || s.email === user);
         if (staff) user = staff.name;
@@ -930,7 +931,7 @@ function onClientSelectChange() {
 }
 
 function addOrderItemBlock() {
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '', material_id: '', material_manual: '', qty: 0, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false });
+  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false });
   renderDraftItems();
 }
 
@@ -958,8 +959,8 @@ function renderDraftItems() {
         <div class="form-group" style="margin-bottom:0">
           <label style="font-size:11px;color:var(--muted)">Цветность</label>
           <select onchange="updateDraftItem(${idx}, 'color', this.value)">
-            <option value="" ${!item.color?'selected':''}>Цвет</option>
-            <option value="4+4" ${item.color==='4+4'?'selected':''}>4+4</option>
+            <!-- Убран "Цвет", по умолчанию 4+4 -->
+            <option value="4+4" ${item.color==='4+4'||!item.color?'selected':''}>4+4</option>
             <option value="4+0" ${item.color==='4+0'?'selected':''}>4+0</option>
             <option value="0+0" ${item.color==='0+0'?'selected':''}>0+0</option>
           </select>
@@ -1082,7 +1083,7 @@ async function saveOrder() {
       if (updErr) throw new Error('Ошибка обновления: ' + updErr.message);
       
       await db.from('history').insert([{
-        table_name: 'orders', action: 'UPDATE', old_data: { status: 'edited' }, new_data: { status: 'edited', number: orderData.number }, changed_by: state.user.name
+        table_name: 'orders', action: 'UPDATE', old_data: { status: 'edited' }, new_data: { status: 'edited', number: orderData.number }, changed_by_name: state.user.name
       }]);
     } else { 
       orderData.status = 'new'; 
@@ -1092,7 +1093,7 @@ async function saveOrder() {
       orderId = data[0].id; 
       
       await db.from('history').insert([{
-        table_name: 'orders', action: 'INSERT', new_data: { number: orderData.number }, changed_by: state.user.name
+        table_name: 'orders', action: 'INSERT', new_data: { number: orderData.number }, changed_by_name: state.user.name
       }]);
     }
 
@@ -1170,7 +1171,7 @@ async function changeItemStatus(itemId, orderId, newStatus) {
               const newQty = Number(mat.qty) - Number(item.spent_sheets);
               await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
               await db.from('stock_logs').insert([{
-                  material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, changed_by: state.user.name
+                  material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, changed_by_name: state.user.name
               }]);
           }
           updateData.paper_deducted = true;
@@ -1181,7 +1182,7 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   if (error) return alert(error.message);
 
   await db.from('history').insert([{
-      table_name: 'order_items', action: 'UPDATE', old_data: { status: item.status }, new_data: { status: newStatus, item_name: item.item_name }, changed_by: state.user.name
+      table_name: 'order_items', action: 'UPDATE', old_data: { status: item.status }, new_data: { status: newStatus, item_name: item.item_name }, changed_by_name: state.user.name
   }]);
 
   await recalculateOrderStatus(orderId);
@@ -1202,12 +1203,12 @@ async function toggleItemStop(itemId, orderId) {
   if (item.status === 'stop') {
       await db.from('order_items').update({ status: item.prev_status || 'new', prev_status: null }).eq('id', itemId);
       await db.from('history').insert([{
-          table_name: 'order_items', action: 'UPDATE', old_data: { status: 'stop' }, new_data: { status: item.prev_status || 'new', item_name: item.item_name }, changed_by: state.user.name
+          table_name: 'order_items', action: 'UPDATE', old_data: { status: 'stop' }, new_data: { status: item.prev_status || 'new', item_name: item.item_name }, changed_by_name: state.user.name
       }]);
   } else {
       await db.from('order_items').update({ status: 'stop', prev_status: item.status }).eq('id', itemId);
       await db.from('history').insert([{
-          table_name: 'order_items', action: 'UPDATE', old_data: { status: item.status }, new_data: { status: 'stop', item_name: item.item_name }, changed_by: state.user.name
+          table_name: 'order_items', action: 'UPDATE', old_data: { status: item.status }, new_data: { status: 'stop', item_name: item.item_name }, changed_by_name: state.user.name
       }]);
   }
   
@@ -1223,17 +1224,15 @@ async function recalculateOrderStatus(orderId) {
   if (!items || items.length === 0) return;
 
   const statuses = items.map(i => i.status);
-  let newOrderStatus = order.status; // По умолчанию оставляем как было
+  let newOrderStatus = order.status;
 
   if (statuses.includes('stop')) {
       newOrderStatus = 'stop';
   } 
   else if (items.length === 1) {
-      // Для одной позиции статус заказа = статус позиции
       newOrderStatus = items[0].status;
   } 
   else {
-      // Для нескольких позиций
       if (statuses.every(s => s === 'issued')) {
           newOrderStatus = 'issued';
       } else if (statuses.every(s => s === 'ready')) {
@@ -1243,9 +1242,7 @@ async function recalculateOrderStatus(orderId) {
       } else if (statuses.every(s => s === 'in_queue')) {
           newOrderStatus = 'in_queue';
       } else {
-          // Если статусы смешанные, мы оставляем текущий статус заказа (например, in_queue)
-          // В интерфейсе мы его скроем.
-          newOrderStatus = 'in_queue'; // или можно оставить текущий
+          newOrderStatus = 'in_queue'; // Скрытый статус для смешанных позиций
       }
   }
 
@@ -1257,7 +1254,7 @@ async function recalculateOrderStatus(orderId) {
   if (order.status !== newOrderStatus) {
       await db.from('orders').update({ status: newOrderStatus }).eq('id', orderId);
       await db.from('history').insert([{
-          table_name: 'orders', action: 'UPDATE', old_data: { status: order.status }, new_data: { status: newOrderStatus }, changed_by: state.user.name
+          table_name: 'orders', action: 'UPDATE', old_data: { status: order.status }, new_data: { status: newOrderStatus }, changed_by_name: state.user.name
       }]);
   }
   
@@ -1287,7 +1284,7 @@ async function toggleOrderStop(orderId, currentStatus) {
 
       await db.from('orders').update({ status: newOrderStatus, prev_status: null }).eq('id', orderId);
       await db.from('history').insert([{
-          table_name: 'orders', action: 'UPDATE', old_data: { status: 'stop' }, new_data: { status: newOrderStatus }, changed_by: state.user.name
+          table_name: 'orders', action: 'UPDATE', old_data: { status: 'stop' }, new_data: { status: newOrderStatus }, changed_by_name: state.user.name
       }]);
 
   } else {
@@ -1299,7 +1296,7 @@ async function toggleOrderStop(orderId, currentStatus) {
       }
 
       await db.from('history').insert([{
-          table_name: 'orders', action: 'UPDATE', old_data: { status: currentStatus }, new_data: { status: 'stop' }, changed_by: state.user.name
+          table_name: 'orders', action: 'UPDATE', old_data: { status: currentStatus }, new_data: { status: 'stop' }, changed_by_name: state.user.name
       }]);
   }
   await loadAllData();
@@ -1314,7 +1311,7 @@ async function deleteOrder(id) {
   if (error) alert('Ошибка при удалении: ' + error.message);
   else {
     await db.from('history').insert([{
-        table_name: 'orders', action: 'DELETE', old_data: { number: o.number }, changed_by: state.user.name
+        table_name: 'orders', action: 'DELETE', old_data: { number: o.number }, changed_by_name: state.user.name
     }]);
     await loadAllData();
   }
