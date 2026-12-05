@@ -530,7 +530,7 @@ function renderHistory() {
     
     let user = h.changed_by || 'Система';
     
-    // УМНЫЙ ПОИСК ПОЛЬЗОВАТЕЛЯ (если пришел ID или Email)
+    // Попытка найти по ID или Email
     if (user.length > 30) {
         const staff = state.staffList.find(s => s.id === user || s.email === user);
         if (staff) user = staff.name;
@@ -549,7 +549,6 @@ function renderStockLogs() {
   if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
   el.innerHTML = state.stockLogs.map(log => {
     let user = log.changed_by || 'Система';
-    
     if (user.length > 30) {
         const staff = state.staffList.find(s => s.id === user || s.email === user);
         if (staff) user = staff.name;
@@ -1204,6 +1203,7 @@ async function toggleItemStop(itemId, orderId) {
   await recalculateOrderStatus(orderId);
 }
 
+// НОВАЯ ЛОГИКА ПЕРЕСЧЕТА СТАТУСА
 async function recalculateOrderStatus(orderId) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
@@ -1216,24 +1216,17 @@ async function recalculateOrderStatus(orderId) {
 
   if (statuses.includes('stop')) {
       newOrderStatus = 'stop';
+  } else if (statuses.every(s => s === 'issued')) {
+      newOrderStatus = 'issued';
+  } else if (statuses.every(s => ['ready', 'issued'].includes(s))) {
+      newOrderStatus = 'ready';
+  } else if (statuses.every(s => s === 'new')) {
+      newOrderStatus = 'new';
+  } else if (statuses.every(s => s === 'in_queue')) {
+      newOrderStatus = 'in_queue';
   } else {
-      const rankMap = { new: 0, in_queue: 1, in_work: 2, post: 3, ready: 4, issued: 5 };
-      let minRank = 99;
-      
-      items.forEach(item => {
-          let r = rankMap[item.status] ?? 0;
-          if (item.item_type === 'sub' && item.status === 'in_queue' && item.is_delivered) {
-              r = 2; 
-          }
-          if (r < minRank) minRank = r;
-      });
-
-      if (minRank === 0) newOrderStatus = 'new';
-      else if (minRank === 1) newOrderStatus = 'in_queue';
-      else if (minRank === 2) newOrderStatus = 'in_work';
-      else if (minRank === 3) newOrderStatus = 'post';
-      else if (minRank === 4) newOrderStatus = 'ready';
-      else if (minRank === 5) newOrderStatus = 'issued';
+      // Если есть смешанные статусы (например, in_work + post) - ставим "В печати"
+      newOrderStatus = 'in_work';
   }
 
   if (order.status === 'stop' && newOrderStatus !== 'stop') {
@@ -1265,22 +1258,12 @@ async function toggleOrderStop(orderId, currentStatus) {
       const { data: updatedItems } = await db.from('order_items').select('*').eq('order_id', orderId);
       const statuses = updatedItems.map(i => i.status);
       let newOrderStatus = 'new';
-      
-      const rankMap = { new: 0, in_queue: 1, in_work: 2, post: 3, ready: 4, issued: 5 };
-      let minRank = 99;
-      
-      updatedItems.forEach(item => {
-          let r = rankMap[item.status] ?? 0;
-          if (item.item_type === 'sub' && item.status === 'in_queue' && item.is_delivered) r = 2;
-          if (r < minRank) minRank = r;
-      });
 
-      if (minRank === 0) newOrderStatus = 'new';
-      else if (minRank === 1) newOrderStatus = 'in_queue';
-      else if (minRank === 2) newOrderStatus = 'in_work';
-      else if (minRank === 3) newOrderStatus = 'post';
-      else if (minRank === 4) newOrderStatus = 'ready';
-      else if (minRank === 5) newOrderStatus = 'issued';
+      if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
+      else if (statuses.every(s => ['ready', 'issued'].includes(s))) newOrderStatus = 'ready';
+      else if (statuses.every(s => s === 'new')) newOrderStatus = 'new';
+      else if (statuses.every(s => s === 'in_queue')) newOrderStatus = 'in_queue';
+      else newOrderStatus = 'in_work';
 
       await db.from('orders').update({ status: newOrderStatus, prev_status: null }).eq('id', orderId);
       await db.from('history').insert([{
