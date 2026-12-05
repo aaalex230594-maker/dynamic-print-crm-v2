@@ -938,32 +938,54 @@ async function saveOrder() {
       }]);
     }
     
-    const itemsToUpsert = draftOrderItems.map((item, index) => ({ 
-      id: item.id || undefined,
-      order_id: orderId, 
-      seq: index + 1, 
-      item_name: item.item_name.trim(), 
-      format: item.format || null, 
-      color: item.color || null, 
-      material_id: item.material_id || null, 
-      material_manual: item.material_manual || null, 
-      qty: Number(item.qty) || 0, 
-      price: Number(item.price) || 0, 
-      spent_sheets: Number(item.spent_sheets) || 0, 
-      item_type: item.item_type || 'own', 
-      status: item.status || 'new',
-      paper_deducted: item.paper_deducted || false 
-    }));
+    // БЕЗОПАСНОЕ РАЗДЕЛЕНИЕ НА ОБНОВЛЕНИЕ И ВСТАВКУ
+    const itemsToUpdate = [];
+    const itemsToInsert = [];
+    const currentItemIds = [];
+
+    draftOrderItems.forEach((item, index) => {
+      const itemData = {
+        order_id: orderId,
+        seq: index + 1,
+        item_name: item.item_name.trim(),
+        format: item.format || null,
+        color: item.color || null,
+        material_id: item.material_id || null,
+        material_manual: item.material_manual || null,
+        qty: Number(item.qty) || 0,
+        price: Number(item.price) || 0,
+        spent_sheets: Number(item.spent_sheets) || 0,
+        item_type: item.item_type || 'own',
+        status: item.status || 'new',
+        paper_deducted: item.paper_deducted || false
+      };
+
+      if (item.id) {
+        itemData.id = item.id;
+        itemsToUpdate.push(itemData);
+        currentItemIds.push(item.id);
+      } else {
+        itemsToInsert.push(itemData);
+      }
+    });
+
+    if (itemsToUpdate.length > 0) {
+      const { error: updErr } = await db.from('order_items').upsert(itemsToUpdate);
+      if (updErr) throw new Error('Ошибка обновления позиций: ' + updErr.message);
+    }
     
-    const { error: itemsErr } = await db.from('order_items').upsert(itemsToUpsert);
-    if (itemsErr) throw new Error('Ошибка позиций: ' + itemsErr.message);
+    if (itemsToInsert.length > 0) {
+      const { error: insErr } = await db.from('order_items').insert(itemsToInsert);
+      if (insErr) throw new Error('Ошибка добавления новых позиций: ' + insErr.message);
+    }
 
     if (id) {
-       const currentItemIds = itemsToUpsert.filter(i => i.id).map(i => i.id);
        if(currentItemIds.length > 0) {
-           await db.from('order_items').delete().eq('order_id', id).not('id', 'in', `(${currentItemIds.join(',')})`);
+           const { error: delErr } = await db.from('order_items').delete().eq('order_id', id).not('id', 'in', `(${currentItemIds.join(',')})`);
+           if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
        } else {
-           await db.from('order_items').delete().eq('order_id', id);
+           const { error: delErr } = await db.from('order_items').delete().eq('order_id', id);
+           if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
        }
     }
     
