@@ -53,8 +53,8 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--nav-active-bg);color:var(--primary)}
 .badge-low{background:#fee2e2;color:var(--danger)}
 .status-badge{padding:4px 10px;border-radius:8px;font-weight:bold;font-size:12px;text-align:center;display:inline-block;white-space:nowrap}
-.st-new{background:#fef3c7;color:#92400e}.st-queue{background:#e0e7ff;color:#4338ca}.st-inwork{background:#dbeafe;color:#1e40af}.st-post{background:#ffedd5;color:#9a3412}.st-ready{background:#dcfce7;color:#166534}.st-issued{background:#f3f4f6;color:#374151;border:1px solid #d1d5db}.st-stop{background:#fee2e2;color:#991b1b}
-[data-theme="dark"] .st-new{background:#4a3410;color:#fcd34d}[data-theme="dark"] .st-queue{background:#312e81;color:#a5b4fc}[data-theme="dark"] .st-inwork{background:#1e3a8a;color:#93c5fd}[data-theme="dark"] .st-post{background:#7c2d12;color:#fdba74}[data-theme="dark"] .st-ready{background:#064e3b;color:#86efac}[data-theme="dark"] .st-issued{background:#334155;color:#cbd5e1;border-color:#475569}[data-theme="dark"] .st-stop{background:#7f1d1d;color:#fca5a5}
+.st-new{background:#fef3c7;color:#92400e}.st-queue{background:#e0e7ff;color:#4338ca}.st-inwork{background:#dbeafe;color:#1e40af}.st-post{background:#ffedd5;color:#9a3412}.st-ready{background:#dcfce7;color:#166534}.st-issued{background:#f3f4f6;color:#374151;border:1px solid #d1d5db}.st-stop{background:#fee2e2;color:#991b1b}.st-delivered{background:#fae8ff;color:#86198f}
+[data-theme="dark"] .st-new{background:#4a3410;color:#fcd34d}[data-theme="dark"] .st-queue{background:#312e81;color:#a5b4fc}[data-theme="dark"] .st-inwork{background:#1e3a8a;color:#93c5fd}[data-theme="dark"] .st-post{background:#7c2d12;color:#fdba74}[data-theme="dark"] .st-ready{background:#064e3b;color:#86efac}[data-theme="dark"] .st-issued{background:#334155;color:#cbd5e1;border-color:#475569}[data-theme="dark"] .st-stop{background:#7f1d1d;color:#fca5a5}[data-theme="dark"] .st-delivered{background:#4a044e;color:#f0abfc}
 
 .bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);grid-template-columns:repeat(5,1fr);z-index:20}
 @media (min-width: 1024px) {
@@ -120,7 +120,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div class="filter-panel">
       <div class="filter-row">
         <select id="ordFilterStatus" onchange="renderOrders()">
-          <option value="ALL">Все статусы</option><option value="new">Согласование</option><option value="in_queue">В работу</option><option value="in_work">В печати</option><option value="post">Постобработка</option><option value="ready">Готов</option><option value="issued">Отдан</option><option value="stop">СТОП</option>
+          <option value="ALL">Все статусы</option><option value="new">Согласование</option><option value="in_queue">В работу</option><option value="delivered">Привезли на пр-во</option><option value="in_work">В печати</option><option value="post">Постобработка</option><option value="ready">Готов</option><option value="issued">Отдан</option><option value="stop">СТОП</option>
         </select>
         <select id="ordFilterManager" onchange="renderOrders()"><option value="ALL">Все менеджеры</option></select>
       </div>
@@ -334,7 +334,7 @@ const THEME_KEY = 'print_crm_theme';
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [] };
 let draftOrderItems = [];
 
-const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
+const stTranslate = { new:'Согласование', in_queue:'В работу', delivered:'Привезли на пр-во', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
@@ -627,8 +627,8 @@ function renderOrders() {
   list.innerHTML = filtered.map(o => {
     const items = o.order_items || [];
     const total = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
-    const stMap = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
-    const stClass = { new:'st-new', in_queue:'st-queue', in_work:'st-inwork', post:'st-post', ready:'st-ready', issued:'st-issued', stop:'st-stop' };
+    const stMap = { new:'Согласование', in_queue:'В работу', delivered:'Привезли на пр-во', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
+    const stClass = { new:'st-new', in_queue:'st-queue', delivered:'st-delivered', in_work:'st-inwork', post:'st-post', ready:'st-ready', issued:'st-issued', stop:'st-stop' };
     
     const itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => {
       const matName = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.name || 'Материал удален') : (item.material_manual || 'Без материала');
@@ -646,21 +646,20 @@ function renderOrders() {
       } else {
           if (item.status === 'new' && isManager) {
               itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`;
-              if (item.item_type === 'sub') {
-                  itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
-              }
           }
           
           if (item.status === 'in_queue') {
               if (isProd && item.item_type !== 'sub') {
                   itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_work')">В печать</button>`;
               }
-              if (item.item_type === 'sub') {
-                  if (isProd || isManager) {
-                      itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
-                      itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
-                  }
+              if (item.item_type === 'sub' && (isProd || isManager)) {
+                  itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'delivered')">Привезли на пр-во</button>`;
               }
+          }
+
+          if (item.status === 'delivered' && (isProd || isManager)) {
+              itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
+              itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
           }
 
           if (item.status === 'in_work' && isProd) {
@@ -1063,57 +1062,35 @@ async function saveOrder() {
         table_name: 'orders', action: 'INSERT', new_data: { number: orderData.number }, changed_by: state.user.name
       }]);
     }
-    
-    const itemsToUpdate = [];
-    const itemsToInsert = [];
-    const currentItemIds = [];
 
-    draftOrderItems.forEach((item, index) => {
-      const itemData = {
-        order_id: orderId,
-        seq: index + 1,
-        item_name: item.item_name.trim(),
-        format: item.format || null,
-        color: item.color || null,
-        material_id: item.material_id || null,
-        material_manual: item.material_manual || null,
-        qty: Number(item.qty) || 0,
-        price: Number(item.price) || 0,
-        spent_sheets: Number(item.spent_sheets) || 0,
-        item_type: item.item_type || 'own',
-        status: item.status || 'new',
-        paper_deducted: item.paper_deducted || false,
-        comment: item.comment || null
-      };
-
-      if (item.id) {
-        itemData.id = item.id;
-        itemsToUpdate.push(itemData);
-        currentItemIds.push(item.id);
-      } else {
-        delete itemData.id;
-        itemsToInsert.push(itemData);
-      }
-    });
-
-    if (itemsToUpdate.length > 0) {
-      const { error: updErr } = await db.from('order_items').upsert(itemsToUpdate);
-      if (updErr) throw new Error('Ошибка обновления позиций: ' + updErr.message);
+    // РЕШЕНИЕ ПРОБЛЕМЫ С ДУБЛИКАТАМИ И ОШИБКОЙ NULL
+    // Удаляем все старые позиции и записываем их заново с новыми ID. 
+    // Это самый надежный способ, исключающий ошибки upsert.
+    if (id) {
+      const { error: delErr } = await db.from('order_items').delete().eq('order_id', id);
+      if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
     }
+    
+    const itemsToInsert = draftOrderItems.map((item, index) => ({ 
+      order_id: orderId, 
+      seq: index + 1, 
+      item_name: item.item_name.trim(), 
+      format: item.format || null, 
+      color: item.color || null, 
+      material_id: item.material_id || null, 
+      material_manual: item.material_manual || null, 
+      qty: Number(item.qty) || 0, 
+      price: Number(item.price) || 0, 
+      spent_sheets: Number(item.spent_sheets) || 0, 
+      item_type: item.item_type || 'own', 
+      status: item.status || 'new',
+      paper_deducted: item.paper_deducted || false,
+      comment: item.comment || null
+    }));
     
     if (itemsToInsert.length > 0) {
       const { error: insErr } = await db.from('order_items').insert(itemsToInsert);
       if (insErr) throw new Error('Ошибка добавления новых позиций: ' + insErr.message);
-    }
-
-    if (id) {
-       if(currentItemIds.length > 0) {
-           const { error: delErr } = await db.from('order_items').delete().eq('order_id', id).not('id', 'in', `(${currentItemIds.join(',')})`);
-           if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
-       } else {
-           const { error: delErr } = await db.from('order_items').delete().eq('order_id', id);
-           if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
-       }
     }
     
     closeModal('orderModal'); 
@@ -1229,10 +1206,10 @@ async function recalculateOrderStatus(orderId) {
   else if (statuses.every(s => ['post', 'ready', 'issued'].includes(s))) {
       newOrderStatus = 'post';
   } 
-  else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued'].includes(s))) {
+  else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) {
       newOrderStatus = 'in_work';
   } 
-  else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued'].includes(s))) {
+  else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) {
       newOrderStatus = 'in_queue';
   } 
   else {
@@ -1277,8 +1254,8 @@ async function toggleOrderStop(orderId, currentStatus) {
       if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
       else if (statuses.every(s => ['ready', 'issued'].includes(s))) newOrderStatus = 'ready';
       else if (statuses.every(s => ['post', 'ready', 'issued'].includes(s))) newOrderStatus = 'post';
-      else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued'].includes(s))) newOrderStatus = 'in_work';
-      else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued'].includes(s))) newOrderStatus = 'in_queue';
+      else if (statuses.every(s => ['in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) newOrderStatus = 'in_work';
+      else if (statuses.every(s => ['in_queue', 'in_work', 'post', 'ready', 'issued', 'delivered'].includes(s))) newOrderStatus = 'in_queue';
       else newOrderStatus = 'new';
 
       await db.from('orders').update({ status: newOrderStatus, prev_status: null }).eq('id', orderId);
