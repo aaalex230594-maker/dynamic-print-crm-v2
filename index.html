@@ -39,8 +39,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
 .btn:active{opacity:.8}.btn-sm{min-height:36px;padding:6px 10px;font-size:12px}
 .btn-primary{background:var(--primary);color:#fff}.btn-success{background:var(--success);color:#fff}.btn-danger{background:var(--danger);color:#fff}.btn-warning{background:var(--warning);color:#fff}
 .btn-outline{background:var(--card);color:var(--text);border:1px solid var(--border)}
-
-/* Улучшенные фоны карточек для светлой и темной темы */
 .card{background:var(--card);border-radius:var(--radius);padding:14px;margin-bottom:12px;border:1px solid var(--border);box-shadow:var(--shadow);transition:background .3s}
 .card.low-stock{border-color:#fca5a5;background-color:#fef2f2}
 .card.paid{border-color:#86efac;background-color:#f0fdf4}
@@ -53,16 +51,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
 .item-meta{font-size:13px;color:var(--muted)}
 .badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--nav-active-bg);color:var(--primary)}
 .badge-low{background:#fee2e2;color:var(--danger)}
-
-/* Контрастные статусы */
 .status-badge{padding:4px 10px;border-radius:8px;font-weight:bold;font-size:12px;text-align:center;display:inline-block;white-space:nowrap}
-.st-new{background:#fef3c7;color:#92400e} /* Желтый */
-.st-queue{background:#e0e7ff;color:#4338ca} /* Фиолетовый */
-.st-inwork{background:#dbeafe;color:#1e40af} /* Синий */
-.st-post{background:#ffedd5;color:#9a3412} /* Оранжевый */
-.st-ready{background:#dcfce7;color:#166534} /* Зеленый */
-.st-issued{background:#f3f4f6;color:#374151;border:1px solid #d1d5db} /* Серый */
-.st-stop{background:#fee2e2;color:#991b1b} /* Красный */
+.st-new{background:#fef3c7;color:#92400e}.st-queue{background:#e0e7ff;color:#4338ca}.st-inwork{background:#dbeafe;color:#1e40af}.st-post{background:#ffedd5;color:#9a3412}.st-ready{background:#dcfce7;color:#166534}.st-issued{background:#f3f4f6;color:#374151;border:1px solid #d1d5db}.st-stop{background:#fee2e2;color:#991b1b}
 [data-theme="dark"] .st-new{background:#4a3410;color:#fcd34d}[data-theme="dark"] .st-queue{background:#312e81;color:#a5b4fc}[data-theme="dark"] .st-inwork{background:#1e3a8a;color:#93c5fd}[data-theme="dark"] .st-post{background:#7c2d12;color:#fdba74}[data-theme="dark"] .st-ready{background:#064e3b;color:#86efac}[data-theme="dark"] .st-issued{background:#334155;color:#cbd5e1;border-color:#475569}[data-theme="dark"] .st-stop{background:#7f1d1d;color:#fca5a5}
 
 .bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);grid-template-columns:repeat(5,1fr);z-index:20}
@@ -191,9 +181,20 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
     <div id="analyticsContent"></div>
   </section>
 
+  <!-- Вкладка ЖУРНАЛ (бывшая История) -->
   <section id="tab-history" class="hidden">
-    <div class="filter-panel"><h3 style="margin-top:0">История изменений</h3><p style="font-size:12px;color:var(--muted)">Здесь фиксируются все правки (кто и когда менял).</p></div>
-    <div id="historyList"></div>
+    <div class="filter-panel">
+      <h3 style="margin-top:0">Журнал</h3>
+      <p style="font-size:12px;color:var(--muted)">Здесь фиксируются все действия сотрудников и движение склада.</p>
+    </div>
+    
+    <div style="display:flex; gap:10px; margin-bottom:12px;">
+      <button class="btn btn-primary" style="flex:1" onclick="switchJournalTab('orders')" id="btn-journal-orders">История заказов</button>
+      <button class="btn btn-outline" style="flex:1" onclick="switchJournalTab('stock')" id="btn-journal-stock">Движение склада</button>
+    </div>
+
+    <div id="journalOrdersList"></div>
+    <div id="journalStockList" class="hidden"></div>
   </section>
 
   <section id="tab-settings" class="hidden">
@@ -222,7 +223,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
   <button class="nav-btn active" id="nav-orders" onclick="switchTab('orders')">📄 Заказы</button>
   <button class="nav-btn" id="nav-stock" onclick="switchTab('stock')">📦 Склад</button>
   <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">📊 Аналитика</button>
-  <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 История</button>
+  <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 Журнал</button>
   <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
 </nav>
 
@@ -235,10 +236,20 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
     <div class="form-group"><label>Тип</label><select id="ordType"><option value="own">Своё</option><option value="contract">Подряд</option></select></div>
   </div>
   <div class="row-2">
-    <div class="form-group"><label>Дата сдачи</label><input type="date" id="ordDueDate" /></div>
-    <div class="form-group"><label>Время сдачи</label><input type="time" id="ordDueTime" /></div>
+    <!-- Ручной ввод дат -->
+    <div class="form-group"><label>Дата сдачи (ДД.ММ.ГГГГ)</label><input type="text" id="ordDueDate" placeholder="ДД.ММ.ГГГГ" /></div>
+    <div class="form-group"><label>Время сдачи (ЧЧ:ММ)</label><input type="text" id="ordDueTime" placeholder="ЧЧ:ММ" /></div>
   </div>
-  <div class="form-group"><label>Клиент</label><div style="display:flex;gap:8px"><select id="ordClient" onchange="onClientSelectChange()" style="flex:1"></select><button class="btn btn-outline" onclick="promptNewClient()">+</button></div><div id="clientInfoPreview" class="client-info-box hidden"></div></div>
+  <div class="form-group">
+    <label>Клиент</label>
+    <div style="display:flex;gap:8px">
+      <input type="text" id="ordClientSearch" list="clientsDatalist" placeholder="Начните вводить имя клиента..." oninput="onClientSearchInput()" style="flex:1" autocomplete="off" />
+      <datalist id="clientsDatalist"></datalist>
+      <input type="hidden" id="ordClient" />
+      <button class="btn btn-outline" onclick="promptNewClient()">+</button>
+    </div>
+    <div id="clientInfoPreview" class="client-info-box hidden"></div>
+  </div>
   <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Позиции заказа</div>
   <div id="orderItemsContainer"></div>
   <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addOrderItemBlock()">+ Добавить позицию</button>
@@ -279,7 +290,7 @@ const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
 
-let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [] };
+let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [] };
 let draftOrderItems = [];
 
 function initTheme() {
@@ -357,7 +368,11 @@ async function handleLoginSuccess(email) {
   
   document.getElementById('btnAddOrder').style.display = isManager ? 'flex' : 'none';
   document.getElementById('nav-history').classList.toggle('hidden', !isBoss);
-  document.getElementById('addStaffForm').style.display = isBoss ? 'block' : 'none';
+  
+  // Фикс кнопки добавления сотрудников
+  const staffForm = document.getElementById('addStaffForm');
+  if (isBoss) staffForm.classList.remove('hidden');
+  else staffForm.classList.add('hidden');
 
   await loadAllData();
 }
@@ -366,13 +381,14 @@ async function logout() { await db.auth.signOut(); location.reload(); }
 
 async function loadAllData() {
   try {
-    const [resOrders, resMaterials, resClients, resTemplates, resHistory, resStaff] = await Promise.all([
+    const [resOrders, resMaterials, resClients, resTemplates, resHistory, resStaff, resStockLogs] = await Promise.all([
       db.from('orders').select('*, clients(name, phone), order_items(*)').order('created_at', { ascending: false }),
       db.from('materials').select('*').order('category').order('name'),
       db.from('clients').select('*').order('name'),
       db.from('order_templates').select('*').order('name'),
       db.from('history').select('*').order('changed_at', { ascending: false }).limit(100),
-      db.from('staff').select('*').order('name')
+      db.from('staff').select('*').order('name'),
+      db.from('stock_logs').select('*').order('created_at', { ascending: false }).limit(100)
     ]);
 
     state.orders = resOrders.data || [];
@@ -381,12 +397,13 @@ async function loadAllData() {
     state.templates = resTemplates.data || [];
     state.history = resHistory.data || [];
     state.staffList = resStaff.data || [];
+    state.stockLogs = resStockLogs.data || [];
 
     document.getElementById('headerSummary').textContent = `Заказов: ${state.orders.length} · Склад: ${state.materials.length}`;
     const managers = [...new Set(state.orders.map(o => o.manager))];
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
 
-    renderOrders(); renderStock(); renderSettingsStaff(); renderClientsList(); renderTemplates(); renderHistory();
+    renderOrders(); renderStock(); renderSettingsStaff(); renderClientsList(); renderTemplates(); renderHistory(); renderStockLogs();
   } catch (err) {
     alert('Ошибка загрузки данных: ' + err.message);
   }
@@ -398,10 +415,18 @@ function switchTab(tab) {
     document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
   });
   if (tab === 'analytics') renderAnalytics();
+  if (tab === 'history') switchJournalTab('orders');
+}
+
+function switchJournalTab(type) {
+  document.getElementById('journalOrdersList').classList.toggle('hidden', type !== 'orders');
+  document.getElementById('journalStockList').classList.toggle('hidden', type !== 'stock');
+  document.getElementById('btn-journal-orders').className = type === 'orders' ? 'btn btn-primary' : 'btn btn-outline';
+  document.getElementById('btn-journal-stock').className = type === 'stock' ? 'btn btn-primary' : 'btn btn-outline';
 }
 
 function renderHistory() {
-  const el = document.getElementById('historyList');
+  const el = document.getElementById('journalOrdersList');
   if (!state.history.length) { el.innerHTML = '<div class="empty">История пуста</div>'; return; }
   el.innerHTML = state.history.map(h => {
     let desc = '';
@@ -418,7 +443,25 @@ function renderHistory() {
       } else if (h.action === 'INSERT') desc = `Добавлена позиция "${newD.item_name}"`;
       else if (h.action === 'DELETE') desc = `Удалена позиция "${oldD.item_name}"`;
     }
-    return `<div class="card" style="padding:10px; margin-bottom:8px"><div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.changed_at).toLocaleString('ru-RU')}</div><div style="font-size:14px; font-weight:600">${desc}</div></div>`;
+    
+    const user = h.changed_by || 'Система';
+    
+    return `<div class="card" style="padding:10px; margin-bottom:8px">
+      <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.changed_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
+      <div style="font-size:14px; font-weight:600">${desc}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderStockLogs() {
+  const el = document.getElementById('journalStockList');
+  if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
+  el.innerHTML = state.stockLogs.map(log => {
+    return `<div class="card" style="padding:10px; margin-bottom:8px">
+      <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${log.changed_by || 'Система'}</b></div>
+      <div style="font-size:14px; font-weight:600; color:var(--danger)">Списание: ${log.qty} лист. ${log.material_name}</div>
+      <div style="font-size:12px; color:var(--muted)">по заказу №${log.order_number}</div>
+    </div>`;
   }).join('');
 }
 
@@ -483,7 +526,6 @@ function renderOrders() {
     const dateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
     const createdStr = o.created_at ? new Date(o.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
 
-    // Блок комментария
     const commentHtml = o.comment ? `<div style="margin-top:8px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word;"><strong>💬 Комментарий:</strong> ${o.comment}</div>` : '';
 
     let actionButtons = '';
@@ -515,7 +557,6 @@ function renderOrders() {
         }
     }
     
-    // Добавлена кнопка копирования
     actionButtons += `<button class="btn btn-outline btn-sm" onclick="copyOrder('${o.id}')">Копировать</button>`;
     actionButtons += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
     actionButtons += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="deleteOrder('${o.id}')">Удалить</button>`;
@@ -630,25 +671,58 @@ function renderAnalytics() {
 function openOrderModal(id = null) {
   document.getElementById('editOrderId').value = id || '';
   document.getElementById('orderModalTitle').textContent = id ? 'Редактировать заказ' : 'Новый заказ';
-  const cSelect = document.getElementById('ordClient');
-  cSelect.innerHTML = '<option value="">-- Выберите клиента --</option>' + state.clients.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  
+  const datalist = document.getElementById('clientsDatalist');
+  datalist.innerHTML = state.clients.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
   
   if (id) {
     const o = state.orders.find(x => x.id === id);
     document.getElementById('ordNumber').value = o.number; 
     document.getElementById('ordType').value = o.order_type || 'own';
-    document.getElementById('ordDueDate').value = o.due_date || '';
-    document.getElementById('ordDueTime').value = o.due_time || '';
-    document.getElementById('ordComment').value = o.comment || ''; cSelect.value = o.client_id || '';
+    
+    // Конвертация даты для ручного ввода
+    if (o.due_date) {
+      const d = new Date(o.due_date + 'T00:00:00');
+      document.getElementById('ordDueDate').value = `${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;
+    } else {
+      document.getElementById('ordDueDate').value = '';
+    }
+    document.getElementById('ordDueTime').value = o.due_time ? o.due_time.slice(0,5) : '';
+    
+    document.getElementById('ordComment').value = o.comment || ''; 
+    
+    const client = state.clients.find(c => c.id === o.client_id);
+    document.getElementById('ordClientSearch').value = client ? client.name : '';
+    document.getElementById('ordClient').value = o.client_id || '';
+    
     draftOrderItems = (o.order_items || []).sort((a,b)=>a.seq-b.seq).map(item => ({...item}));
   } else {
     document.getElementById('ordNumber').value = Math.floor(Math.random() * 9000) + 1000;
     document.getElementById('ordType').value = 'own';
-    document.getElementById('ordDueDate').value = new Date().toLocaleDateString('en-CA');
+    
+    const today = new Date();
+    document.getElementById('ordDueDate').value = `${String(today.getDate()).padStart(2,'0')}.${String(today.getMonth()+1).padStart(2,'0')}.${today.getFullYear()}`;
     document.getElementById('ordDueTime').value = '18:00';
-    document.getElementById('ordComment').value = ''; draftOrderItems = []; addOrderItemBlock();
+    
+    document.getElementById('ordComment').value = ''; 
+    document.getElementById('ordClientSearch').value = '';
+    document.getElementById('ordClient').value = '';
+    
+    draftOrderItems = []; addOrderItemBlock();
   }
   onClientSelectChange(); renderDraftItems(); document.getElementById('orderModal').classList.add('open');
+}
+
+function onClientSearchInput() {
+  const val = document.getElementById('ordClientSearch').value.trim();
+  const client = state.clients.find(c => c.name.toLowerCase() === val.toLowerCase());
+  if (client) {
+    document.getElementById('ordClient').value = client.id;
+    onClientSelectChange();
+  } else {
+    document.getElementById('ordClient').value = '';
+    document.getElementById('clientInfoPreview').classList.add('hidden');
+  }
 }
 
 function onClientSelectChange() {
@@ -695,11 +769,24 @@ function calcTotal() { document.getElementById('ordTotalSum').textContent = draf
 async function saveOrder() {
   const id = document.getElementById('editOrderId').value; 
   const clientId = document.getElementById('ordClient').value;
-  if (!clientId) return alert('Выберите клиента'); 
+  if (!clientId) return alert('Выберите клиента из списка'); 
   if (draftOrderItems.length === 0) return alert('Добавьте хотя бы одну позицию');
 
   for (let i = 0; i < draftOrderItems.length; i++) {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
+  }
+  
+  const rawDate = document.getElementById('ordDueDate').value.trim();
+  const rawTime = document.getElementById('ordDueTime').value.trim();
+  
+  let dueDate = null;
+  if (rawDate) {
+    if (rawDate.includes('.')) {
+      const parts = rawDate.split('.');
+      if (parts.length === 3) dueDate = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+    } else if (rawDate.includes('-')) {
+      dueDate = rawDate;
+    }
   }
   
   const btn = document.getElementById('btnSaveOrder'); 
@@ -711,8 +798,8 @@ async function saveOrder() {
       order_type: document.getElementById('ordType').value,
       client_id: clientId, 
       manager: state.user.name, 
-      due_date: document.getElementById('ordDueDate').value || null, 
-      due_time: document.getElementById('ordDueTime').value || null,
+      due_date: dueDate, 
+      due_time: rawTime || null,
       comment: document.getElementById('ordComment').value.trim() 
     };
     
@@ -721,12 +808,20 @@ async function saveOrder() {
     if (id) { 
       const { error: updErr } = await db.from('orders').update(orderData).eq('id', id); 
       if (updErr) throw new Error('Ошибка обновления: ' + updErr.message);
+      
+      await db.from('history').insert([{
+        table_name: 'orders', action: 'UPDATE', old_data: { status: 'edited' }, new_data: { status: 'edited', number: orderData.number }, changed_by: state.user.name
+      }]);
     } else { 
       orderData.status = 'new'; 
       const { data, error: insErr } = await db.from('orders').insert([orderData]).select(); 
       if (insErr) throw new Error('Ошибка создания: ' + insErr.message);
       if (!data || !data[0]) throw new Error('Сервер не вернул ID заказа');
       orderId = data[0].id; 
+      
+      await db.from('history').insert([{
+        table_name: 'orders', action: 'INSERT', new_data: { number: orderData.number }, changed_by: state.user.name
+      }]);
     }
     
     const itemsToUpsert = draftOrderItems.map((item, index) => ({ 
@@ -801,6 +896,8 @@ async function changeOrderStatus(orderId, newStatus) {
       updateData.prev_status = null;
   }
 
+  let stockLogs = [];
+
   if (newStatus === 'in_work' && order.status !== 'in_work') {
       try {
           const deductions = order.order_items
@@ -810,10 +907,17 @@ async function changeOrderStatus(orderId, newStatus) {
                   if (mat) {
                       const newQty = Number(mat.qty) - Number(item.spent_sheets);
                       await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
+                      stockLogs.push({
+                        material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, changed_by: state.user.name
+                      });
                   }
                   await db.from('order_items').update({ paper_deducted: true }).eq('id', item.id);
               });
           await Promise.all(deductions);
+          
+          if (stockLogs.length > 0) {
+              await db.from('stock_logs').insert(stockLogs);
+          }
       } catch (err) {
           console.error("Ошибка списания бумаги:", err);
       }
@@ -824,16 +928,26 @@ async function changeOrderStatus(orderId, newStatus) {
   if (error) {
       alert('Ошибка смены статуса: ' + error.message);
   } else {
+      await db.from('history').insert([{
+        table_name: 'orders', action: 'UPDATE', old_data: { status: order.status }, new_data: { status: newStatus }, changed_by: state.user.name
+      }]);
       await loadAllData();
   }
 }
 
 async function deleteOrder(id) {
   if (!confirm('Вы уверены, что хотите удалить этот заказ? Это действие необратимо.')) return;
+  const o = state.orders.find(x => x.id === id);
   await db.from('order_items').delete().eq('order_id', id);
   const { error } = await db.from('orders').delete().eq('id', id);
+  
   if (error) alert('Ошибка при удалении: ' + error.message);
-  else await loadAllData();
+  else {
+    await db.from('history').insert([{
+        table_name: 'orders', action: 'DELETE', old_data: { number: o.number }, changed_by: state.user.name
+    }]);
+    await loadAllData();
+  }
 }
 
 function exportToExcel() {
@@ -869,6 +983,8 @@ async function copyOrder(id) {
   const o = state.orders.find(x => x.id === id);
   draftOrderItems = (o.order_items || []).map(item => ({...item, id: undefined, status: 'new', paper_deducted: false}));
   openOrderModal(null);
+  const client = state.clients.find(c => c.id === o.client_id);
+  document.getElementById('ordClientSearch').value = client ? client.name : '';
   document.getElementById('ordClient').value = o.client_id || '';
   document.getElementById('ordComment').value = o.comment || '';
   onClientSelectChange(); renderDraftItems();
@@ -889,7 +1005,10 @@ async function promptNewClient() {
   const name = prompt('Введите название нового клиента:'); if (!name) return;
   const { data, error } = await db.from('clients').insert([{ name }]).select();
   if (error) return alert('Ошибка создания: ' + error.message);
-  await loadAllData(); document.getElementById('ordClient').value = data[0].id; onClientSelectChange();
+  await loadAllData(); 
+  document.getElementById('ordClientSearch').value = name;
+  document.getElementById('ordClient').value = data[0].id; 
+  onClientSelectChange();
 }
 
 async function createNewClient(fromModal = false) {
