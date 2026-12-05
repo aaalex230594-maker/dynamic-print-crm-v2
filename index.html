@@ -31,7 +31,6 @@ header p{margin:4px 0 0;font-size:12px;opacity:.9}
 .logout-btn,.theme-btn{background:rgba(255,255,255,.2);border:none;color:#fff;padding:4px 8px;border-radius:6px;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .theme-btn{padding:4px 6px;font-size:16px}
 
-/* Расширяем контейнер для ПК */
 .container{max-width:1100px;margin:0 auto;padding:14px}
 .toolbar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
 input,select,textarea{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:var(--input-bg);color:var(--text);transition:border-color .2s}
@@ -147,7 +146,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
         <button class="btn btn-primary" id="btnAddOrder" onclick="openOrderModal()">+ Заказ</button>
       </div>
       
-      <!-- Выгрузка в Excel -->
       <div class="filter-row" style="margin-top:8px; border-top:1px solid var(--border); padding-top:8px;">
         <button class="btn btn-success" style="flex:1" onclick="exportToExcel()">📥 Выгрузить в Excel</button>
       </div>
@@ -188,7 +186,15 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
       <h3 style="margin-top:0">Сотрудники</h3>
       <div id="addStaffForm" class="hidden" style="margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--border)">
         <div class="row-2" style="margin-bottom:8px"><input type="text" id="newStaffName" placeholder="Имя (Иван)" /><input type="email" id="newStaffEmail" placeholder="Email (ivan@dp.local)" /></div>
-        <div class="row-2" style="margin-bottom:8px"><select id="newStaffRole"><option value="admin">Админ</option><option value="boss">Руководство</option><option value="manager">Менеджер</option><option value="production">Производство</option></select><input type="text" id="newStaffPassword" placeholder="Пароль (1234)" /></div>
+        <div class="row-2" style="margin-bottom:8px">
+          <select id="newStaffRole">
+            <option value="admin">Админ</option>
+            <option value="boss">Руководство</option>
+            <option value="manager">Менеджер</option>
+            <option value="production">Производство</option>
+          </select>
+          <input type="text" id="newStaffPassword" placeholder="Пароль (1234)" />
+        </div>
         <button class="btn btn-success btn-sm" style="width:100%" onclick="addStaff()">Создать аккаунт</button>
         <div style="font-size:11px; color:var(--warning); margin-top:8px;">* Пароль нужно будет создать вручную в панели Supabase (Auth -> Users).</div>
       </div>
@@ -262,7 +268,7 @@ let state = { user: null, staffList: [], orders: [], materials: [], clients: [],
 let draftOrderItems = [];
 
 function initTheme() {
-  const saved = localStorage.getItem(THEME_KEY) || 'dark'; // По умолчанию темная
+  const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
   document.documentElement.setAttribute('data-theme', saved);
   document.getElementById('themeToggleBtn').textContent = saved === 'dark' ? '☀️' : '🌙';
 }
@@ -441,6 +447,9 @@ function renderOrders() {
   const list = document.getElementById('ordersList');
   if (!filtered.length) { list.innerHTML = '<div class="empty">Заказов нет</div>'; return; }
   
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
+
   list.innerHTML = filtered.map(o => {
     const items = o.order_items || [];
     const total = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
@@ -458,16 +467,33 @@ function renderOrders() {
     const timeStr = o.due_time ? o.due_time.slice(0,5) : '';
     const dateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
 
-    // Кнопки быстрого действия
     let actionButtons = '';
-    if (o.status === 'new' || o.status === 'stop') {
-        actionButtons += `<button class="btn btn-primary btn-sm" onclick="quickStatus('${o.id}', 'in_queue')">В работу</button>`;
-    }
-    if (o.status !== 'stop' && o.status !== 'issued') {
-        actionButtons += `<button class="btn btn-danger btn-sm" onclick="quickStatus('${o.id}', 'stop')">Стоп</button>`;
-    }
-    if (o.status === 'issued') {
-         actionButtons += `<button class="btn btn-warning btn-sm" onclick="quickStatus('${o.id}', 'ready')">Вернуть</button>`;
+    
+    if (o.status === 'stop') {
+        actionButtons += `<button class="btn btn-primary btn-sm" onclick="changeOrderStatus('${o.id}', '${o.prev_status || 'new'}')">Снять стоп</button>`;
+    } else {
+        if (o.status === 'new' && isManager) {
+            actionButtons += `<button class="btn btn-primary btn-sm" onclick="changeOrderStatus('${o.id}', 'in_queue')">В работу</button>`;
+        }
+        if (o.status === 'in_queue' && isProd) {
+            actionButtons += `<button class="btn btn-primary btn-sm" onclick="changeOrderStatus('${o.id}', 'in_work')">В печать</button>`;
+        }
+        if (o.status === 'in_work' && isProd) {
+            actionButtons += `<button class="btn btn-warning btn-sm" onclick="changeOrderStatus('${o.id}', 'post')">Постобработка</button>`;
+        }
+        if (o.status === 'post' && (isProd || isManager)) {
+             actionButtons += `<button class="btn btn-success btn-sm" onclick="changeOrderStatus('${o.id}', 'ready')">Готов</button>`;
+        }
+        if (o.status === 'ready' && isManager) {
+             actionButtons += `<button class="btn btn-success btn-sm" onclick="changeOrderStatus('${o.id}', 'issued')">Отдан</button>`;
+        }
+        if (o.status === 'issued' && isManager) {
+             actionButtons += `<button class="btn btn-warning btn-sm" onclick="changeOrderStatus('${o.id}', 'ready')">Вернуть</button>`;
+        }
+        
+        if (o.status !== 'issued') {
+            actionButtons += `<button class="btn btn-danger btn-sm" onclick="changeOrderStatus('${o.id}', 'stop')">Стоп</button>`;
+        }
     }
     
     actionButtons += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
@@ -503,7 +529,7 @@ function renderAnalytics() {
   
   const filteredOrders = state.orders.filter(o => {
     if (!o.created_at) return false;
-    const d = new Date(o.created_at).toLocaleDateString('en-CA'); // YYYY-MM-DD local
+    const d = new Date(o.created_at).toLocaleDateString('en-CA'); 
     if (dateFrom && d < dateFrom) return false;
     if (dateTo && d > dateTo) return false;
     return true;
@@ -671,6 +697,7 @@ async function saveOrder() {
       const { error: updErr } = await db.from('orders').update(orderData).eq('id', id); 
       if (updErr) throw new Error('Ошибка обновления: ' + updErr.message);
     } else { 
+      orderData.status = 'new'; 
       const { data, error: insErr } = await db.from('orders').insert([orderData]).select(); 
       if (insErr) throw new Error('Ошибка создания: ' + insErr.message);
       if (!data || !data[0]) throw new Error('Сервер не вернул ID заказа');
@@ -724,7 +751,6 @@ async function saveAsTemplate() {
   const name = prompt('Введите название шаблона:');
   if (!name) return;
   
-  // Очищаем от лишних данных, чтобы не было багов при применении
   const payload = draftOrderItems.map(i => ({
       item_name: i.item_name, format: i.format, color: i.color, 
       material_id: i.material_id, material_manual: i.material_manual, 
@@ -738,10 +764,43 @@ async function saveAsTemplate() {
 
 async function togglePaid(id, currentStatus) { await db.from('orders').update({ is_paid: !currentStatus }).eq('id', id); await loadAllData(); }
 
-async function quickStatus(id, newStatus) {
-  const { error } = await db.from('orders').update({ status: newStatus }).eq('id', id);
-  if (error) alert('Ошибка: ' + error.message);
-  else await loadAllData();
+async function changeOrderStatus(orderId, newStatus) {
+  const order = state.orders.find(o => o.id === orderId);
+  if (!order) return;
+
+  let updateData = { status: newStatus };
+
+  if (newStatus === 'stop') {
+      updateData.prev_status = order.status; 
+  } else if (order.status === 'stop' && newStatus !== 'stop') {
+      updateData.prev_status = null;
+  }
+
+  if (newStatus === 'in_work' && order.status !== 'in_work') {
+      try {
+          const deductions = order.order_items
+              .filter(item => Number(item.spent_sheets) > 0 && !item.paper_deducted && item.material_id)
+              .map(async (item) => {
+                  const mat = state.materials.find(m => m.id === item.material_id);
+                  if (mat) {
+                      const newQty = Number(mat.qty) - Number(item.spent_sheets);
+                      await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
+                  }
+                  await db.from('order_items').update({ paper_deducted: true }).eq('id', item.id);
+              });
+          await Promise.all(deductions);
+      } catch (err) {
+          console.error("Ошибка списания бумаги:", err);
+      }
+  }
+
+  const { error } = await db.from('orders').update(updateData).eq('id', orderId);
+  
+  if (error) {
+      alert('Ошибка смены статуса: ' + error.message);
+  } else {
+      await loadAllData();
+  }
 }
 
 async function deleteOrder(id) {
@@ -755,7 +814,7 @@ async function deleteOrder(id) {
 function exportToExcel() {
   if (!state.orders.length) return alert('Нет заказов для выгрузки');
   
-  let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; // BOM для русского языка
+  let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
   csvContent += "Номер;Клиент;Статус;Сумма;Оплачен;Менеджер;Дата сдачи\n";
   
   state.orders.forEach(o => {
@@ -779,15 +838,6 @@ function exportToExcel() {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-}
-
-async function copyOrder(id) {
-  const o = state.orders.find(x => x.id === id);
-  draftOrderItems = (o.order_items || []).map(item => ({...item, id: undefined, status: 'new', paper_deducted: false}));
-  openOrderModal(null);
-  document.getElementById('ordClient').value = o.client_id || '';
-  document.getElementById('ordComment').value = o.comment || '';
-  onClientSelectChange(); renderDraftItems();
 }
 
 function openClientsModal() { renderClientsList(); document.getElementById('clientsModal').classList.add('open'); }
