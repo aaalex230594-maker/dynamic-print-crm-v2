@@ -33,8 +33,9 @@ header p{margin:4px 0 0;font-size:12px;opacity:.9}
 
 .container{max-width:1100px;margin:0 auto;padding:14px}
 .toolbar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
-input,select,textarea{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:var(--input-bg);color:var(--text);transition:border-color .2s}
+input,select,textarea{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:var(--input-bg);color:var(--text);transition:border-color .2s; font-family:inherit;}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)}
+textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5; }
 .btn{border:none;border-radius:10px;padding:11px 13px;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;transition:opacity .2s}
 .btn:active{opacity:.8}.btn-sm{min-height:36px;padding:6px 10px;font-size:12px}
 .btn-primary{background:var(--primary);color:#fff}.btn-success{background:var(--success);color:#fff}.btn-danger{background:var(--danger);color:#fff}.btn-warning{background:var(--warning);color:#fff}
@@ -279,7 +280,12 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Позиции заказа</div>
   <div id="orderItemsContainer"></div>
   <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addOrderItemBlock()">+ Добавить позицию</button>
-  <div class="form-group"><label>Комментарий к заказу</label><input type="text" id="ordComment" placeholder="Общий комментарий..." /></div>
+  
+  <div class="form-group">
+    <label>Комментарий к заказу</label>
+    <textarea id="ordComment" placeholder="Общий комментарий..." rows="1" oninput="this.style.height = '';this.style.height = this.scrollHeight + 'px';"></textarea>
+  </div>
+
   <div class="stock-box" style="margin-bottom:16px; background:var(--bg); padding:12px; border-radius:10px; display:flex; justify-content:space-between; font-weight:bold; font-size:18px;"><span>Итого:</span> <span id="ordTotalSum">0 ₽</span></div>
   <div class="toolbar" style="margin-bottom:0; display:flex; gap:8px; flex-wrap:wrap">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('orderModal')">Отмена</button>
@@ -798,6 +804,8 @@ function openOrderModal(id = null) {
   const datalist = document.getElementById('clientsDatalist');
   datalist.innerHTML = state.clients.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
   
+  const taComment = document.getElementById('ordComment');
+
   if (id) {
     const o = state.orders.find(x => x.id === id);
     document.getElementById('ordNumber').value = o.number; 
@@ -810,7 +818,7 @@ function openOrderModal(id = null) {
     }
     document.getElementById('ordDueTime').value = o.due_time ? o.due_time.slice(0,5) : '';
     
-    document.getElementById('ordComment').value = o.comment || ''; 
+    taComment.value = o.comment || ''; 
     
     const client = state.clients.find(c => c.id === o.client_id);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
@@ -822,15 +830,27 @@ function openOrderModal(id = null) {
     
     const today = new Date();
     document.getElementById('ordDueDate').value = `${String(today.getDate()).padStart(2,'0')}.${String(today.getMonth()+1).padStart(2,'0')}.${today.getFullYear()}`;
-    document.getElementById('ordDueTime').value = '18:00';
+    document.getElementById('ordDueTime').value = ''; // Убрали 18:00 по умолчанию
     
-    document.getElementById('ordComment').value = ''; 
+    taComment.value = ''; 
+    
     document.getElementById('ordClientSearch').value = '';
     document.getElementById('ordClient').value = '';
     
     draftOrderItems = []; addOrderItemBlock();
   }
-  onClientSelectChange(); renderDraftItems(); document.getElementById('orderModal').classList.add('open');
+  onClientSelectChange(); 
+  renderDraftItems(); 
+  
+  // Автоподстройка высоты textarea при открытии
+  setTimeout(() => {
+      document.querySelectorAll('#orderModal textarea').forEach(ta => {
+          ta.style.height = '';
+          ta.style.height = ta.scrollHeight + 'px';
+      });
+  }, 50);
+
+  document.getElementById('orderModal').classList.add('open');
 }
 
 function onClientSearchInput() {
@@ -929,12 +949,20 @@ function renderDraftItems() {
       </div>
       
       <div class="form-group" style="margin-bottom:0;">
-        <input type="text" placeholder="Комментарий к этой позиции..." value="${item.comment || ''}" oninput="updateDraftItem(${idx}, 'comment', this.value)" style="font-size:13px; padding:8px 12px;" />
+        <label style="font-size:11px;color:var(--muted)">Комментарий к позиции</label>
+        <textarea placeholder="Детали по этой позиции..." rows="1" oninput="this.style.height = '';this.style.height = this.scrollHeight + 'px'; updateDraftItem(${idx}, 'comment', this.value)">${item.comment || ''}</textarea>
       </div>
 
     </div>`;
   }).join('');
   calcTotal();
+  
+  setTimeout(() => {
+      container.querySelectorAll('textarea').forEach(ta => {
+          ta.style.height = '';
+          ta.style.height = ta.scrollHeight + 'px';
+      });
+  }, 10);
 }
 
 function updateDraftItem(idx, field, val) {
@@ -1143,7 +1171,7 @@ async function toggleItemStop(itemId, orderId) {
   await recalculateOrderStatus(orderId);
 }
 
-// ПЕРЕСЧЕТ ОБЩЕГО СТАТУСА ЗАКАЗА (Исправленный)
+// ПЕРЕСЧЕТ ОБЩЕГО СТАТУСА ЗАКАЗА
 async function recalculateOrderStatus(orderId) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
