@@ -47,7 +47,14 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 [data-theme="dark"] .card.low-stock, [data-theme="dark"] .card.stopped{border-color:#ef4444;background-color:rgba(239,68,68,0.1)}
 [data-theme="dark"] .card.paid{border-color:#22c55e;background-color:rgba(34,197,94,0.1)}
 
-.item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+/* Стили для карточки заказа */
+.order-header{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:12px;}
+.order-status-box{text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:8px;}
+.order-items-wrapper{background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:12px;}
+.order-item-row{display:flex; justify-content:space-between; font-size:13px; border-bottom:1px dashed var(--border); padding:10px 0; gap:10px; flex-wrap:wrap;}
+.order-item-row:last-child{border-bottom:none; padding-bottom:0;}
+.order-footer{display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:12px;}
+
 .item-title{font-size:16px;font-weight:700;margin:0 0 4px}
 .item-meta{font-size:13px;color:var(--muted)}
 .badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--nav-active-bg);color:var(--primary)}
@@ -80,7 +87,6 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .card-actions{display:grid; gap:8px; margin-top:12px;}
 input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
-/* Панель массовых действий */
 #bulkActionsBar { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:var(--card); border:2px solid var(--primary); padding:12px 16px; border-radius:12px; display:flex; align-items:center; gap:12px; z-index:50; box-shadow:0 8px 24px rgba(0,0,0,0.5); width:90%; max-width:600px; justify-content:space-between; animation: slideUp 0.3s ease; }
 @keyframes slideUp { from { bottom: 40px; opacity: 0; } to { bottom: 80px; opacity: 1; } }
 </style>
@@ -270,7 +276,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
 </nav>
 
-<!-- Панель массовых действий (скрыта по умолчанию) -->
 <div id="bulkActionsBar" class="hidden">
   <div style="font-weight:bold; color:var(--text);">Выбрано: <span id="selectedCountText">0</span></div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
@@ -357,7 +362,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <div class="toolbar" style="margin-bottom:0"><button class="btn btn-outline" style="flex:1" onclick="closeModal('itemModal')">Отмена</button><button class="btn btn-primary" style="flex:1" onclick="saveItem()">Сохранить</button></div>
 </div></div>
 
-<!-- Модалка Инвентаризации -->
 <div class="modal-backdrop" id="inventoryModal"><div class="modal" style="max-width: 400px;">
   <h3 style="margin-top:0">Инвентаризация / Приход</h3>
   <input type="hidden" id="invItemId" />
@@ -379,7 +383,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   </div>
 </div></div>
 
-<!-- Модалка Экспорта Excel (Заказы) -->
 <div class="modal-backdrop" id="excelModal"><div class="modal" style="max-width: 400px;">
   <h3 style="margin-top:0">Выгрузка в Excel</h3>
   <div class="form-group">
@@ -424,7 +427,7 @@ const THEME_KEY = 'print_crm_theme';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [] };
 let draftOrderItems = [];
-let selectedOrders = []; // Для массового выделения
+let selectedOrders = [];
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
@@ -837,25 +840,25 @@ function renderOrders() {
           }
       }
 
-      let statusBlock = `<span class="status-badge ${stClass[item.status]}" style="font-size:10px;padding:2px 6px">${stMap[item.status]}</span>`;
+      let statusBlock = `<span class="status-badge ${stClass[item.status]}" style="font-size:11px; padding:3px 8px;">${stMap[item.status]}</span>`;
       
       if (item.item_type === 'sub' && item.status === 'in_queue') {
-          statusBlock = `<button class="btn btn-sm" style="background:${item.is_delivered ? '#86198f' : 'transparent'}; color:${item.is_delivered ? '#fff' : '#86198f'}; border:1px solid #86198f;" onclick="toggleDelivered('${item.id}', '${o.id}', ${item.is_delivered})">
+          statusBlock = `<button class="btn btn-sm" style="background:${item.is_delivered ? '#86198f' : 'transparent'}; color:${item.is_delivered ? '#fff' : '#86198f'}; border:1px solid #86198f; padding:2px 8px; font-size:11px;" onclick="toggleDelivered('${item.id}', '${o.id}', ${item.is_delivered})">
               ${item.is_delivered ? '✓ Привезли' : 'Привезли?'}
           </button>`;
       }
 
-      return `<div style="display:flex;justify-content:space-between;font-size:13px;border-bottom:1px dashed var(--border);padding:8px 0; flex-wrap:wrap; gap:8px;">
-        <div style="flex:1; min-width:200px; word-break: break-word; overflow-wrap: anywhere;">
+      return `<div class="order-item-row">
+        <div style="flex:1; min-width:200px;">
           <div><strong>${item.seq}. ${item.item_name}</strong> ${typeBadge}</div>
           <div style="color:var(--muted); margin-top:2px;">${item.format||''} ${item.color||''} · ${matName}</div>
           ${paperHtml}
           ${itemCommentHtml}
-          <div style="display:flex; gap:4px; margin-top:6px; flex-wrap:wrap;">${itemActions}</div>
+          <div style="display:flex; gap:4px; margin-top:8px; flex-wrap:wrap;">${itemActions}</div>
         </div>
         <div style="text-align:right; min-width: 100px; display:flex; flex-direction:column; align-items:flex-end; justify-content:center;">
           ${statusBlock}
-          <div style="margin-top:4px;"><strong>${item.qty} шт · ${item.sum} ₽</strong></div>
+          <div style="margin-top:6px; font-size:14px;"><strong>${item.qty} шт · ${item.sum} ₽</strong></div>
         </div>
       </div>`;
     }).join('');
@@ -864,29 +867,19 @@ function renderOrders() {
     const dateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
     const createdStr = o.created_at ? new Date(o.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
 
-    const commentHtml = o.comment ? `<div style="margin-top:8px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word; overflow-wrap: anywhere;"><strong>💬 Заказ:</strong> ${o.comment}</div>` : '';
+    const commentHtml = o.comment ? `<div style="margin-top:12px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word; overflow-wrap: anywhere;"><strong>💬 Заказ:</strong> ${o.comment}</div>` : '';
 
     let orderActions = '';
-    
-    if (isManager) {
-        orderActions += `<button class="btn btn-outline btn-sm" onclick="copyOrder('${o.id}')">Копировать</button>`;
-    }
-    
-    if (isManager || isProd) {
-        orderActions += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
-    }
-
-    if (isManager) {
-        orderActions += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="deleteOrder('${o.id}')">Удалить</button>`;
-    }
+    if (isManager) orderActions += `<button class="btn btn-outline btn-sm" onclick="copyOrder('${o.id}')">Копировать</button>`;
+    if (isManager || isProd) orderActions += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
+    if (isManager) orderActions += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="deleteOrder('${o.id}')">Удалить</button>`;
 
     let stopBtn = '';
-    // Показываем кнопку общего стопа только если позиций больше 1
     if (items.length > 1) {
         if (o.status === 'stop') {
-            stopBtn = `<button class="btn btn-primary btn-sm" onclick="toggleOrderStop('${o.id}', '${o.status}')">Снять общий стоп</button>`;
+            stopBtn = `<button class="btn btn-primary btn-sm" style="margin-top:8px;" onclick="toggleOrderStop('${o.id}', '${o.status}')">Снять общий стоп</button>`;
         } else if (o.status !== 'issued' && isManager) {
-            stopBtn = `<button class="btn btn-danger btn-sm" onclick="toggleOrderStop('${o.id}', '${o.status}')">Стоп всего заказа</button>`;
+            stopBtn = `<button class="btn btn-danger btn-sm" style="margin-top:8px;" onclick="toggleOrderStop('${o.id}', '${o.status}')">Стоп всего заказа</button>`;
         }
     }
 
@@ -894,34 +887,41 @@ function renderOrders() {
     if (isManager) {
         paidBtnHtml = `<button class="btn btn-sm ${o.is_paid?'btn-success':'btn-outline'}" onclick="togglePaid('${o.id}', ${o.is_paid})">${o.is_paid?'✓ Оплачен':'Не оплачен'}</button>`;
     } else {
-        paidBtnHtml = `<span class="badge ${o.is_paid?'btn-success':'btn-outline'}" style="border:1px solid var(--border)">${o.is_paid?'Оплачен':'Не оплачен'}</span>`;
+        paidBtnHtml = `<span class="badge ${o.is_paid?'btn-success':'btn-outline'}" style="border:1px solid var(--border); padding:6px 12px; font-size:12px;">${o.is_paid?'Оплачен':'Не оплачен'}</span>`;
     }
 
     return `<div class="card ${o.is_paid?'paid':''} ${o.status==='stop'?'stopped':''}" style="border-color: ${isSelected ? 'var(--primary)' : ''}; box-shadow: ${isSelected ? '0 0 0 2px var(--primary)' : ''};">
-      <div class="item-top">
+      
+      <!-- ШАПКА ЗАКАЗА -->
+      <div class="order-header">
         <div style="display:flex; align-items:flex-start; gap:10px;">
           ${isManager ? `<input type="checkbox" onchange="toggleOrderSelection('${o.id}')" ${isSelected ? 'checked' : ''} style="width:22px; height:22px; margin-top:4px; cursor:pointer;">` : ''}
-          <div style="word-break: break-word; overflow-wrap: anywhere;">
-            <div class="item-meta" style="display:flex; justify-content:space-between;">
-              <span>№ ${o.number} · ${o.clients ? o.clients.name : 'Без клиента'}</span>
-            </div>
-            <h3 class="item-title" style="margin-top:4px;">
-              ${o.clients ? o.clients.name : 'Заказ'} 
-              ${showOrderStatus ? `<span class="status-badge ${stClass[o.status]}">${stMap[o.status]}</span>` : ''}
-            </h3>
-            <div class="item-meta">Сдать: <strong>${dateStr} ${timeStr}</strong></div>
-            <div class="item-meta" style="margin-top:2px">Заведен: ${createdStr} · Менеджер: ${o.manager}</div>
+          <div>
+            <div style="font-size:12px; color:var(--muted); font-weight:600; letter-spacing:0.5px;">№ ${o.number} · ${o.clients ? o.clients.name : 'Без клиента'}</div>
+            <h3 class="item-title" style="margin-top:4px; font-size:18px;">${o.clients ? o.clients.name : 'Заказ'}</h3>
+            <div class="item-meta" style="margin-top:6px;">Сдать: <strong style="color:var(--text)">${dateStr} ${timeStr}</strong></div>
+            <div class="item-meta" style="margin-top:2px;">Заведен: ${createdStr} · Менеджер: ${o.manager}</div>
           </div>
         </div>
-        <div>${stopBtn}</div>
+        
+        <div class="order-status-box">
+          <div style="font-size:10px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:2px;">Статус заказа</div>
+          ${showOrderStatus ? `<span class="status-badge ${stClass[o.status]}" style="font-size:14px; padding:6px 16px; box-shadow:0 2px 4px rgba(0,0,0,0.1);">${stMap[o.status]}</span>` : `<span class="status-badge" style="background:var(--bg); border:1px solid var(--border); color:var(--muted); font-size:12px; padding:4px 10px;">Смешанный</span>`}
+          ${stopBtn}
+        </div>
       </div>
-      
-      <div style="margin-top:10px">${itemsHtml}</div>
+
+      <!-- БЛОК ПОЗИЦИЙ -->
+      <div class="order-items-wrapper">
+        <div style="font-size:11px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">Состав заказа (Позиции)</div>
+        ${itemsHtml}
+      </div>
       
       ${commentHtml}
       
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
-        <div style="font-size:20px;font-weight:800">${total.toLocaleString('ru-RU')} ₽</div>
+      <!-- ПОДВАЛ ЗАКАЗА -->
+      <div class="order-footer">
+        <div style="font-size:22px;font-weight:800">${total.toLocaleString('ru-RU')} ₽</div>
         ${paidBtnHtml}
       </div>
       
@@ -1584,10 +1584,8 @@ async function recalculateOrderStatus(orderId) {
   let newOrderStatus = order.status;
 
   if (activeItems.length === 0) {
-      // Все позиции в стопе
       newOrderStatus = 'stop';
   } else {
-      // Есть активные позиции. Определяем статус по ним.
       const statuses = activeItems.map(i => i.status);
       if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
       else if (statuses.every(s => s === 'ready')) newOrderStatus = 'ready';
