@@ -1783,14 +1783,34 @@ function renderSettingsStaff() {
   
   el.innerHTML = state.staffList.map(s => {
     const isSelf = s.email === state.user.email;
+    
+    let roleControl = `<span class="badge">${s.role}</span>`;
+    
+    // Если текущий пользователь - босс/админ, и это не его аккаунт, даем возможность менять роль
+    if (isBoss && !isSelf) {
+      const roleOptions = [
+        { val: 'admin', label: 'Админ' },
+        { val: 'boss', label: 'Босс' },
+        { val: 'manager', label: 'Менеджер' },
+        { val: 'production', label: 'Производство' }
+      ].map(r => `<option value="${r.val}" ${r.val === s.role ? 'selected' : ''}>${r.label}</option>`).join('');
+
+      roleControl = `
+        <select onchange="updateStaffRole('${s.id}', this.value, '${s.name}')" 
+                style="padding:2px 6px; font-size:11px; font-weight:700; border-radius:999px; width:auto; min-height:24px; background:var(--nav-active-bg); color:var(--primary); border:1px solid var(--primary); cursor:pointer; outline:none;">
+          ${roleOptions}
+        </select>
+      `;
+    }
+
     const deleteBtn = (isBoss && !isSelf) 
       ? `<button class="btn btn-sm btn-outline" style="color:var(--danger); border-color:var(--danger); padding:2px 8px; min-height:24px; margin-left:10px;" onclick="deleteStaff('${s.id}', '${s.name}')">Удалить</button>` 
       : '';
       
     return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px">
       <div><strong>${s.name}</strong> (${s.email})</div>
-      <div style="display:flex; align-items:center;">
-        <span class="badge">${s.role}</span>
+      <div style="display:flex; align-items:center; gap:8px;">
+        ${roleControl}
         ${deleteBtn}
       </div>
     </div>`;
@@ -1823,6 +1843,19 @@ async function addStaff() {
     document.getElementById('newStaffEmail').value = '';
     document.getElementById('newStaffPassword').value = '';
     await loadAllData();
+  }
+}
+
+async function updateStaffRole(id, newRole, name) {
+  const { error } = await db.from('staff').update({ role: newRole }).eq('id', id);
+  if (error) {
+    alert('Ошибка изменения роли: ' + error.message);
+  } else {
+    await db.from('journal_logs').insert([{
+      log_text: `Изменена роль сотрудника ${name} на "${newRole}"`,
+      author_name: state.user.name
+    }]);
+    await loadAllData(); // Перезагружаем данные, чтобы обновить список
   }
 }
 
