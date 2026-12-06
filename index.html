@@ -111,7 +111,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 </head>
 <body>
 
-<!-- НОВЫЙ ЭКРАН ЗАГРУЗКИ -->
 <div id="appLoading">
   <div class="cmyk-loader">
     <div class="cmyk-dot dot-1"></div>
@@ -377,6 +376,23 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <button class="btn btn-outline" style="width:100%;margin-top:12px" onclick="closeModal('clientsModal')">Закрыть</button>
 </div></div>
 
+<div class="modal-backdrop" id="editClientModal"><div class="modal" style="max-width: 400px;">
+  <h3 style="margin-top:0">Редактировать клиента</h3>
+  <input type="hidden" id="editClientId" />
+  <div class="form-group">
+    <label>Название</label>
+    <input type="text" id="editClientName" />
+  </div>
+  <div class="form-group">
+    <label>Телефон</label>
+    <input type="text" id="editClientPhone" />
+  </div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('editClientModal')">Отмена</button>
+    <button class="btn btn-primary" style="flex:1" onclick="saveEditedClient()">Сохранить</button>
+  </div>
+</div></div>
+
 <div class="modal-backdrop" id="templatesModal"><div class="modal">
   <h3 style="margin-top:0">Шаблоны заказов</h3>
   <p style="font-size:12px;color:var(--muted)">Чтобы создать шаблон, откройте «+ Заказ», добавьте позиции и нажмите «Сохранить как шаблон».</p>
@@ -387,26 +403,64 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 <div class="modal-backdrop" id="itemModal"><div class="modal">
   <h3 id="itemModalTitle" style="margin-top:0">Материал</h3><input type="hidden" id="editItemId" />
   <div class="form-group"><label>Название</label><input type="text" id="itemName" /></div>
-  <div class="form-group"><label>Категория</label><select id="itemCategory"><option value="Бумага и картон">Бумага и картон</option><option value="СКЛП">СКЛП</option><option value="СКЛБ">СКЛБ</option><option value="Плёнка для ламинации">Плёнка для ламинации</option><option value="Тонеры">Тонеры</option><option value="Расходники">Расходники</option></select></div>
-  <div class="row-2"><div class="form-group"><label>Остаток</label><input type="number" id="itemQty" step="any" /></div><div class="form-group"><label>Мин. остаток</label><input type="number" id="itemMinQty" step="any" /></div></div>
+  <div class="form-group">
+    <label>Категория</label>
+    <select id="itemCategory" onchange="autoSelectUnit(this.value)">
+      <option value="Бумага и картон">Бумага и картон</option>
+      <option value="СКЛП">СКЛП</option>
+      <option value="СКЛБ">СКЛБ</option>
+      <option value="Плёнка для ламинации">Плёнка для ламинации</option>
+      <option value="Тонеры">Тонеры</option>
+      <option value="Расходники">Расходники</option>
+    </select>
+  </div>
+  <div class="row-2">
+    <div class="form-group"><label>Мин. остаток</label><input type="number" id="itemMinQty" step="any" /></div>
+    <div class="form-group">
+      <label>Ед. изм.</label>
+      <select id="itemUnit">
+        <option value="лист">лист</option>
+        <option value="рулон">рулон</option>
+        <option value="шт">шт</option>
+      </select>
+    </div>
+  </div>
   <div class="toolbar" style="margin-bottom:0"><button class="btn btn-outline" style="flex:1" onclick="closeModal('itemModal')">Отмена</button><button class="btn btn-primary" style="flex:1" onclick="saveItem()">Сохранить</button></div>
 </div></div>
 
 <div class="modal-backdrop" id="inventoryModal"><div class="modal" style="max-width: 400px;">
-  <h3 style="margin-top:0">Инвентаризация / Приход</h3>
+  <h3 style="margin-top:0">Инвентаризация / Фактический остаток</h3>
   <input type="hidden" id="invItemId" />
   <div class="form-group">
     <label>Материал</label>
     <div id="invItemName" style="font-weight: bold; font-size: 16px;"></div>
   </div>
   <div class="form-group">
-    <label>Текущий остаток</label>
+    <label>Текущий остаток в системе</label>
     <div id="invCurrentQty" style="font-size: 18px; color: var(--primary);"></div>
   </div>
-  <div class="form-group">
-    <label>Введите количество (приход со знаком +, расход со знаком -)</label>
+  
+  <div class="form-group" style="margin-bottom: 8px;">
+    <label>Режим изменения</label>
+    <div style="display:flex; gap:16px; margin-top:6px;">
+      <label style="font-weight:normal; display:flex; align-items:center; gap:5px; cursor:pointer;">
+        <input type="radio" name="invMode" value="actual" checked onchange="toggleInvMode()" style="width:16px; height:16px;"> Задать факт
+      </label>
+      <label style="font-weight:normal; display:flex; align-items:center; gap:5px; cursor:pointer;">
+        <input type="radio" name="invMode" value="delta" onchange="toggleInvMode()" style="width:16px; height:16px;"> Приход / Расход
+      </label>
+    </div>
+  </div>
+
+  <div id="invActualGroup" class="form-group">
+    <label>Фактический остаток (сколько по факту?)</label>
+    <input type="number" id="invNewQty" step="any" />
+  </div>
+  <div id="invDeltaGroup" class="form-group hidden">
+    <label>Приход (+) или Расход (-)</label>
     <input type="number" id="invAddQty" placeholder="Например: 500 или -100" step="any" />
   </div>
+
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('inventoryModal')">Отмена</button>
     <button class="btn btn-primary" style="flex:1" onclick="saveInventory()">Применить</button>
@@ -540,9 +594,8 @@ function getNextOrderNumber() {
   return max + 1;
 }
 
-// Переменные для задержки загрузки
 let appStartTime = Date.now();
-const MIN_LOAD_TIME = 2500; // 2.5 секунды
+const MIN_LOAD_TIME = 2500;
 
 function hideSplashScreen() {
   const elapsed = Date.now() - appStartTime;
@@ -551,7 +604,7 @@ function hideSplashScreen() {
   setTimeout(() => {
     const splash = document.getElementById('appLoading');
     splash.style.opacity = '0';
-    setTimeout(() => { splash.style.display = 'none'; }, 400); // Ждем окончания анимации прозрачности
+    setTimeout(() => { splash.style.display = 'none'; }, 400);
   }, remaining);
 }
 
@@ -723,13 +776,15 @@ function renderStockLogs() {
     let typeStr = log.order_number === 'Инвентаризация' ? `<span style="color:var(--primary)">Инвентаризация</span>` : `по заказу №${log.order_number}`;
     let qtyStr = log.qty > 0 ? `<span style="color:var(--success)">+${log.qty}</span>` : `<span style="color:var(--danger)">${log.qty}</span>`;
     
-    if (log.order_number !== 'Инвентаризация') {
+    if (log.order_number !== 'Инвентаризация' && log.qty > 0) {
         qtyStr = `<span style="color:var(--danger)">-${log.qty}</span>`;
     }
+    
+    const unit = log.unit || (state.materials.find(m => m.id === log.material_id)?.unit) || 'лист';
 
     return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
-      <div style="font-size:14px; font-weight:600;">${log.material_name}: ${qtyStr} лист.</div>
+      <div style="font-size:14px; font-weight:600;">${log.material_name}: ${qtyStr} ${unit}.</div>
       <div style="font-size:12px; color:var(--muted)">${typeStr}</div>
     </div>`;
   }).join('');
@@ -828,7 +883,8 @@ function renderOrders() {
 
     const itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => {
       const matName = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.name || 'Материал удален') : (item.material_manual || 'Без материала');
-      
+      const matUnit = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.unit || 'лист') : 'лист';
+
       const typeBadge = item.item_type === 'sub' 
         ? `<span style="color:var(--warning); font-size:10px; border:1px solid var(--warning); padding:1px 4px; border-radius:4px; margin-left:5px;">Переразмещение</span>` 
         : `<span style="color:var(--primary); font-size:10px; border:1px solid var(--primary); padding:1px 4px; border-radius:4px; margin-left:5px;">Своё пр-во</span>`;
@@ -837,7 +893,7 @@ function renderOrders() {
 
       let paperHtml = '';
       if (Number(item.spent_sheets) > 0) {
-          paperHtml = `<div style="font-size:12px; color:var(--danger); margin-top:2px;">Расход бумаги: ${item.spent_sheets} лист. ${item.paper_deducted ? '(списано)' : ''}</div>`;
+          paperHtml = `<div style="font-size:12px; color:var(--danger); margin-top:2px;">Расход: ${item.spent_sheets} ${matUnit}. ${item.paper_deducted ? '(списано)' : ''}</div>`;
       }
 
       let itemActions = '';
@@ -937,7 +993,6 @@ function renderOrders() {
 
     return `<div class="card ${o.is_paid?'paid':''} ${o.status==='stop'?'stopped':''}" style="border-color: ${isSelected ? 'var(--primary)' : ''}; box-shadow: ${isSelected ? '0 0 0 2px var(--primary)' : ''};">
       
-      <!-- ШАПКА ЗАКАЗА -->
       <div class="order-header">
         <div style="display:flex; align-items:flex-start; gap:10px;">
           ${isManager ? `<input type="checkbox" onchange="toggleOrderSelection('${o.id}')" ${isSelected ? 'checked' : ''} style="width:22px; height:22px; margin-top:4px; cursor:pointer;">` : ''}
@@ -956,7 +1011,6 @@ function renderOrders() {
         </div>
       </div>
 
-      <!-- БЛОК ПОЗИЦИЙ -->
       <div class="order-items-wrapper">
         <div style="font-size:11px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">Состав заказа (Позиции)</div>
         ${itemsHtml}
@@ -964,7 +1018,6 @@ function renderOrders() {
       
       ${commentHtml}
       
-      <!-- ПОДВАЛ ЗАКАЗА -->
       <div class="order-footer">
         <div style="font-size:22px;font-weight:800">${total.toLocaleString('ru-RU')} ₽</div>
         ${paidBtnHtml}
@@ -976,8 +1029,6 @@ function renderOrders() {
     </div>`;
   }).join('');
 }
-
-// --- ЛОГИКА МАССОВОГО ВЫДЕЛЕНИЯ ---
 
 function toggleOrderSelection(id) {
     if (selectedOrders.includes(id)) {
@@ -1066,8 +1117,6 @@ async function deleteSelectedOrders() {
         btn.disabled = false; btn.textContent = 'Удалить выбранные';
     }
 }
-
-// ----------------------------------
 
 function renderAnalytics() {
   const dateFromRaw = document.getElementById('anaDateFrom').value.trim();
@@ -1275,10 +1324,18 @@ function addOrderItemBlock() {
 
 function renderDraftItems() {
   const container = document.getElementById('orderItemsContainer');
+  const isProdOnly = state.user.role === 'production';
+
   container.innerHTML = draftOrderItems.map((item, idx) => {
     const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
-    const stOptions = Object.entries(stTranslate).map(([k,v]) => `<option value="${k}" ${k===item.status?'selected':''}>${v}</option>`).join('');
     
+    let stOptions = '';
+    Object.entries(stTranslate).forEach(([k,v]) => {
+      // Производству запрещаем ставить статусы "Согласование" и "В работу" (если они не текущие)
+      const disabled = (isProdOnly && (k === 'new' || k === 'in_queue') && item.status !== k) ? 'disabled' : '';
+      stOptions += `<option value="${k}" ${k===item.status?'selected':''} ${disabled}>${v}</option>`;
+    });
+
     return `<div class="item-block">
       <div class="item-block-header"><span>Позиция ${idx + 1}</span><div style="display:flex;gap:6px"><select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select><button class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button></div></div>
       
@@ -1330,7 +1387,7 @@ function renderDraftItems() {
 
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0">
-          <label style="font-size:11px;color:var(--muted)">Расход бум. (0 - не списывать)</label>
+          <label style="font-size:11px;color:var(--muted)">Расход материала (0 - не списывать)</label>
           <input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" />
         </div>
         <div class="form-group" style="margin-bottom:0">
@@ -1568,16 +1625,16 @@ async function changeItemStatus(itemId, orderId, newStatus) {
           const mat = state.materials.find(m => m.id === item.material_id);
           if (mat) {
               if (Number(mat.qty) < Number(item.spent_sheets)) {
-                  return alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0 в заказе, чтобы не списывать бумагу.`);
+                  return alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0 в заказе, чтобы не списывать.`);
               }
               const newQty = Number(mat.qty) - Number(item.spent_sheets);
               await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
               await db.from('stock_logs').insert([{
-                  material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, author_name: state.user.name
+                  material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, author_name: state.user.name, unit: mat.unit || 'лист'
               }]);
           }
           updateData.paper_deducted = true;
-      } catch (err) { console.error("Ошибка списания бумаги:", err); }
+      } catch (err) { console.error("Ошибка списания материала:", err); }
   }
 
   const { error } = await db.from('order_items').update(updateData).eq('id', itemId);
@@ -1781,7 +1838,7 @@ function downloadExcel() {
 function downloadStockExcel() {
     if (!state.materials.length) return alert('Склад пуст');
     let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
-    csvContent += "Название;Категория;Остаток;Мин. остаток;Статус\n";
+    csvContent += "Название;Категория;Остаток;Ед.изм.;Мин. остаток;Статус\n";
     
     state.materials.forEach(m => {
         const status = Number(m.qty) <= Number(m.min_qty) ? 'МАЛО' : 'ОК';
@@ -1789,6 +1846,7 @@ function downloadStockExcel() {
             `"${m.name}"`,
             `"${m.category || 'Бумага и картон'}"`,
             m.qty,
+            `"${m.unit || 'лист'}"`,
             m.min_qty,
             status
         ].join(";");
@@ -1885,8 +1943,42 @@ function renderClientsList() {
   el.innerHTML = state.clients.map(c => {
     const hist = state.orders.filter(o => o.client_id === c.id); 
     const sum = hist.reduce((acc, o) => acc + (o.order_items || []).reduce((s, i) => s + Number(i.sum || 0), 0), 0);
-    return `<div style="border-bottom:1px solid var(--border); padding:10px 0;"><strong>${c.name}</strong><br><span style="font-size:12px;color:var(--muted)">${c.phone || 'нет тел.'} · Заказов: ${hist.length} · Сумма: ${sum} ₽</span></div>`;
+    return `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding:10px 0;">
+      <div>
+        <strong>${c.name}</strong><br>
+        <span style="font-size:12px;color:var(--muted)">${c.phone || 'нет тел.'} · Заказов: ${hist.length} · Сумма: ${sum} ₽</span>
+      </div>
+      <button class="btn btn-sm btn-outline" onclick="openEditClientModal('${c.id}')">Изменить</button>
+    </div>`;
   }).join('');
+}
+
+function openEditClientModal(id) {
+  const c = state.clients.find(x => x.id === id);
+  if (!c) return;
+  document.getElementById('editClientId').value = c.id;
+  document.getElementById('editClientName').value = c.name;
+  document.getElementById('editClientPhone').value = c.phone || '';
+  document.getElementById('editClientModal').classList.add('open');
+}
+
+async function saveEditedClient() {
+  const id = document.getElementById('editClientId').value;
+  const name = document.getElementById('editClientName').value.trim();
+  const phone = document.getElementById('editClientPhone').value.trim();
+  if (!name) return alert('Введите название клиента');
+
+  const { error } = await db.from('clients').update({ name, phone }).eq('id', id);
+  if (error) {
+    alert('Ошибка при изменении клиента: ' + error.message);
+  } else {
+    await db.from('journal_logs').insert([{
+      log_text: `Изменены данные клиента: "${name}" (тел: ${phone || 'нет'})`,
+      author_name: state.user.name
+    }]);
+    closeModal('editClientModal');
+    await loadAllData();
+  }
 }
 
 async function promptNewClient() {
@@ -1926,7 +2018,7 @@ function renderStock() {
           <div><strong>${m.name}</strong></div>
           <span class="badge ${isLow?'badge-low':''}">${isLow?'МАЛО':'ОК'}</span>
         </div>
-        <div style="font-size:18px;font-weight:700;margin-top:8px">${m.qty} <span style="font-size:12px;font-weight:normal;color:var(--muted)">лист.</span></div>
+        <div style="font-size:18px;font-weight:700;margin-top:8px">${m.qty} <span style="font-size:12px;font-weight:normal;color:var(--muted)">${m.unit || 'лист'}.</span></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
           <button class="btn btn-sm btn-primary" onclick="openInventoryModal('${m.id}')">Инвентаризация</button>
           <button class="btn btn-sm btn-outline" onclick="openItemModal('${m.id}')">Изменить</button>
@@ -1935,22 +2027,50 @@ function renderStock() {
   }).join('')}`).join('');
 }
 
+function autoSelectUnit(category) {
+  const unitSelect = document.getElementById('itemUnit');
+  if (category === 'Плёнка для ламинации') unitSelect.value = 'рулон';
+  else if (category === 'Тонеры' || category === 'Расходники') unitSelect.value = 'шт';
+  else unitSelect.value = 'лист';
+}
+
 function openItemModal(id = null) {
-  if (id) { const m = state.materials.find(x => x.id === id); document.getElementById('editItemId').value = m.id; document.getElementById('itemName').value = m.name; document.getElementById('itemCategory').value = m.category; document.getElementById('itemQty').value = m.qty; document.getElementById('itemMinQty').value = m.min_qty; }
-  else { document.getElementById('editItemId').value = ''; document.getElementById('itemName').value = ''; document.getElementById('itemCategory').value = 'Бумага и картон'; document.getElementById('itemQty').value = ''; document.getElementById('itemMinQty').value = ''; }
+  if (id) { 
+    const m = state.materials.find(x => x.id === id); 
+    document.getElementById('editItemId').value = m.id; 
+    document.getElementById('itemName').value = m.name; 
+    document.getElementById('itemCategory').value = m.category; 
+    document.getElementById('itemMinQty').value = m.min_qty; 
+    document.getElementById('itemUnit').value = m.unit || 'лист';
+  }
+  else { 
+    document.getElementById('editItemId').value = ''; 
+    document.getElementById('itemName').value = ''; 
+    document.getElementById('itemCategory').value = 'Бумага и картон'; 
+    document.getElementById('itemMinQty').value = ''; 
+    document.getElementById('itemUnit').value = 'лист';
+  }
   document.getElementById('itemModal').classList.add('open');
 }
 
 async function saveItem() {
-  const id = document.getElementById('editItemId').value; const data = { name: document.getElementById('itemName').value.trim(), category: document.getElementById('itemCategory').value, qty: Number(document.getElementById('itemQty').value), min_qty: Number(document.getElementById('itemMinQty').value) };
+  const id = document.getElementById('editItemId').value; 
+  const data = { 
+    name: document.getElementById('itemName').value.trim(), 
+    category: document.getElementById('itemCategory').value, 
+    min_qty: Number(document.getElementById('itemMinQty').value),
+    unit: document.getElementById('itemUnit').value
+  };
+  
   if (!data.name) return alert('Введите название');
-  if (data.qty < 0) return alert('Остаток не может быть отрицательным!');
   
   if (id) { 
+    // При редактировании мы не трогаем qty (остаток), меняем только характеристики
     const { error } = await db.from('materials').update(data).eq('id', id); 
     if(error) return alert(error.message); 
   }
   else { 
+    data.qty = 0; // При создании нового материала остаток всегда 0
     const { error } = await db.from('materials').insert([data]); 
     if(error) return alert(error.message); 
   }
@@ -1962,25 +2082,57 @@ function openInventoryModal(id) {
   if (!m) return;
   document.getElementById('invItemId').value = m.id;
   document.getElementById('invItemName').textContent = m.name;
-  document.getElementById('invCurrentQty').textContent = `${m.qty} лист.`;
+  document.getElementById('invCurrentQty').textContent = `${m.qty} ${m.unit || 'лист'}.`;
+  document.getElementById('invNewQty').value = m.qty;
   document.getElementById('invAddQty').value = '';
+  
+  // Сбрасываем режим на "Факт"
+  document.querySelector('input[name="invMode"][value="actual"]').checked = true;
+  toggleInvMode();
+  
   document.getElementById('inventoryModal').classList.add('open');
+}
+
+function toggleInvMode() {
+  const mode = document.querySelector('input[name="invMode"]:checked').value;
+  if (mode === 'actual') {
+    document.getElementById('invActualGroup').classList.remove('hidden');
+    document.getElementById('invDeltaGroup').classList.add('hidden');
+  } else {
+    document.getElementById('invActualGroup').classList.add('hidden');
+    document.getElementById('invDeltaGroup').classList.remove('hidden');
+  }
 }
 
 async function saveInventory() {
   const id = document.getElementById('invItemId').value;
-  const addQty = Number(document.getElementById('invAddQty').value);
-  if (isNaN(addQty) || addQty === 0) return alert('Введите ненулевое количество');
-  
   const m = state.materials.find(x => x.id === id);
   if (!m) return;
-  
-  const newQty = Number(m.qty) + addQty;
-  if (newQty < 0) return alert('Итоговый остаток не может быть отрицательным!');
+
+  const mode = document.querySelector('input[name="invMode"]:checked').value;
+  let addQty = 0;
+  let newQty = Number(m.qty);
+
+  if (mode === 'actual') {
+    const actualQty = Number(document.getElementById('invNewQty').value);
+    if (isNaN(actualQty) || actualQty < 0) return alert('Введите корректный фактический остаток');
+    addQty = actualQty - Number(m.qty);
+    newQty = actualQty;
+  } else {
+    addQty = Number(document.getElementById('invAddQty').value);
+    if (isNaN(addQty) || addQty === 0) return alert('Введите ненулевой приход/расход');
+    newQty = Number(m.qty) + addQty;
+    if (newQty < 0) return alert('Итоговый остаток не может быть отрицательным!');
+  }
+
+  if (addQty === 0) {
+      closeModal('inventoryModal');
+      return; // Если разницы нет, просто закрываем
+  }
   
   await db.from('materials').update({ qty: newQty }).eq('id', id);
   await db.from('stock_logs').insert([{
-      material_id: m.id, material_name: m.name, order_number: 'Инвентаризация', qty: addQty, author_name: state.user.name
+      material_id: m.id, material_name: m.name, order_number: 'Инвентаризация', qty: addQty, author_name: state.user.name, unit: m.unit || 'лист'
   }]);
   
   closeModal('inventoryModal');
