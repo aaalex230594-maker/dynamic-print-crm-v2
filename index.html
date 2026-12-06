@@ -206,7 +206,8 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <section id="tab-history" class="hidden">
     <div class="filter-panel">
       <h3 style="margin-top:0">Журнал</h3>
-      <p style="font-size:12px;color:var(--muted)">Здесь фиксируются все действия сотрудников и движение склада.</p>
+      <p style="font-size:12px;color:var(--muted); margin-bottom: 8px;">Здесь фиксируются все действия сотрудников и движение склада.</p>
+      <input type="text" id="historySearch" placeholder="Поиск по тексту или имени..." oninput="renderHistory()" style="padding: 10px; font-size: 14px;" />
     </div>
     
     <div style="display:flex; gap:10px; margin-bottom:12px;">
@@ -530,8 +531,19 @@ function switchJournalTab(type) {
 
 function renderHistory() {
   const el = document.getElementById('journalOrdersList');
-  if (!state.history.length) { el.innerHTML = '<div class="empty">История пуста</div>'; return; }
-  el.innerHTML = state.history.map(h => {
+  const q = (document.getElementById('historySearch') ? document.getElementById('historySearch').value.toLowerCase() : '');
+  
+  let filtered = state.history;
+  if (q) {
+    filtered = state.history.filter(h => 
+      (h.log_text || '').toLowerCase().includes(q) || 
+      (h.author_name || '').toLowerCase().includes(q)
+    );
+  }
+
+  if (!filtered.length) { el.innerHTML = '<div class="empty">Ничего не найдено</div>'; return; }
+  
+  el.innerHTML = filtered.map(h => {
     let user = h.author_name || 'Система';
     
     return `<div class="card" style="padding:10px; margin-bottom:8px">
@@ -1081,10 +1093,12 @@ async function saveOrder() {
       const oldOrder = state.orders.find(o => o.id === id);
       
       // Детальное сравнение
-      if (oldOrder.number !== orderData.number) logDetails.push(`Номер: ${oldOrder.number} → ${orderData.number}`);
-      if (oldOrder.due_date !== orderData.due_date) logDetails.push(`Дата сдачи: ${oldOrder.due_date || '—'} → ${orderData.due_date || '—'}`);
-      if (oldOrder.due_time !== orderData.due_time) logDetails.push(`Время: ${oldOrder.due_time || '—'} → ${orderData.due_time || '—'}`);
-      if (oldOrder.comment !== orderData.comment) logDetails.push(`Изменен общий комментарий`);
+      if (oldOrder.number !== orderData.number) logDetails.push(`Номер заказа: "${oldOrder.number}" → "${orderData.number}"`);
+      if ((oldOrder.due_date || '') !== (orderData.due_date || '')) logDetails.push(`Дата сдачи: "${oldOrder.due_date || 'пусто'}" → "${orderData.due_date || 'пусто'}"`);
+      if ((oldOrder.due_time || '') !== (orderData.due_time || '')) logDetails.push(`Время сдачи: "${oldOrder.due_time || 'пусто'}" → "${orderData.due_time || 'пусто'}"`);
+      if ((oldOrder.comment || '') !== (orderData.comment || '')) {
+          logDetails.push(`Комментарий к заказу: "${oldOrder.comment || 'пусто'}" → "${orderData.comment || 'пусто'}"`);
+      }
 
       const oldItems = (oldOrder.order_items || []).sort((a,b)=>a.seq-b.seq);
       draftOrderItems.forEach((newItem, idx) => {
@@ -1092,24 +1106,31 @@ async function saveOrder() {
           if (!oldItem) {
               logDetails.push(`Добавлена позиция: ${newItem.item_name}`);
           } else {
-              if (oldItem.item_name !== newItem.item_name) logDetails.push(`Поз ${idx+1}: Название ${oldItem.item_name} → ${newItem.item_name}`);
-              if (oldItem.format !== newItem.format) logDetails.push(`Поз ${idx+1}: Формат ${oldItem.format||'—'} → ${newItem.format||'—'}`);
-              if (oldItem.color !== newItem.color) logDetails.push(`Поз ${idx+1}: Цветность ${oldItem.color||'—'} → ${newItem.color||'—'}`);
-              if (oldItem.qty !== newItem.qty) logDetails.push(`Поз ${idx+1}: Тираж ${oldItem.qty} → ${newItem.qty}`);
-              if (oldItem.price !== newItem.price) logDetails.push(`Поз ${idx+1}: Цена ${oldItem.price} → ${newItem.price}`);
+              if (oldItem.item_name !== newItem.item_name) logDetails.push(`Поз ${idx+1}: Название: "${oldItem.item_name}" → "${newItem.item_name}"`);
+              if ((oldItem.format || '') !== (newItem.format || '')) logDetails.push(`Поз ${idx+1}: Формат: "${oldItem.format || 'пусто'}" → "${newItem.format || 'пусто'}"`);
+              if ((oldItem.color || '') !== (newItem.color || '')) logDetails.push(`Поз ${idx+1}: Цветность: "${oldItem.color || 'пусто'}" → "${newItem.color || 'пусто'}"`);
+              if (oldItem.qty !== newItem.qty) logDetails.push(`Поз ${idx+1}: Тираж: ${oldItem.qty} → ${newItem.qty}`);
+              if (oldItem.price !== newItem.price) logDetails.push(`Поз ${idx+1}: Цена: ${oldItem.price} → ${newItem.price}`);
               if (oldItem.material_id !== newItem.material_id || oldItem.material_manual !== newItem.material_manual) logDetails.push(`Поз ${idx+1}: Изменен материал`);
+              if ((oldItem.comment || '') !== (newItem.comment || '')) {
+                  logDetails.push(`Поз ${idx+1}: Комментарий: "${oldItem.comment || 'пусто'}" → "${newItem.comment || 'пусто'}"`);
+              }
           }
       });
-      if (oldItems.length > draftOrderItems.length) logDetails.push(`Удалены лишние позиции`);
+      if (oldItems.length > draftOrderItems.length) logDetails.push(`Удалено лишних позиций: ${oldItems.length - draftOrderItems.length}`);
 
-      if (logDetails.length === 0) logDetails.push("Заказ сохранен без видимых изменений");
+      if (logDetails.length === 0) {
+          logDetails.push("без видимых изменений");
+      }
+
+      const logString = logDetails.join('; ');
+      await db.from('journal_logs').insert([{
+        log_text: `Заказ №${orderData.number} обновлен: ${logString}`,
+        author_name: state.user.name
+      }]);
 
       const { error: updErr } = await db.from('orders').update(orderData).eq('id', id); 
       if (updErr) throw new Error('Ошибка обновления: ' + updErr.message);
-      
-      await db.from('journal_logs').insert([{
-        log_text: `Заказ №${orderData.number} обновлен: ${logDetails.join(', ')}`, author_name: state.user.name
-      }]);
     } else { 
       orderData.status = 'new'; 
       const { data, error: insErr } = await db.from('orders').insert([orderData]).select(); 
