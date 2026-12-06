@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Dynamic Print · CRM v2</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
 :root{--bg:#f3f4f6;--card:#fff;--text:#111827;--muted:#6b7280;--primary:#1d4ed8;--primary-dark:#1e3a8a;--danger:#dc2626;--success:#15803d;--warning:#d97706;--border:#e5e7eb;--radius:14px;--input-bg:#fff;--shadow:0 1px 3px rgba(0,0,0,.04);--nav-active-bg:#eff6ff}
 [data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--primary:#3b82f6;--primary-dark:#1e3a8a;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b;--border:#334155;--input-bg:#0f172a;--shadow:0 1px 3px rgba(0,0,0,.3);--nav-active-bg:rgba(59,130,246,.15)}
@@ -257,7 +258,10 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         <button class="btn btn-success" style="flex:1" onclick="downloadAnalyticsExcel()">📥 Выгрузить в Excel</button>
       </div>
     </div>
-    <div id="analyticsContent"></div>
+    
+    <div id="analyticsContent">
+        <!-- Сюда будут рендериться графики и цифры -->
+    </div>
   </section>
 
   <section id="tab-history" class="hidden">
@@ -513,6 +517,10 @@ let state = { user: null, staffList: [], orders: [], materials: [], clients: [],
 let draftOrderItems = [];
 let selectedOrders = [];
 
+// Переменные для графиков
+let chartManagersInstance = null;
+let chartStatusesInstance = null;
+
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
 function initTheme() {
@@ -724,7 +732,14 @@ function switchTab(tab) {
     document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
     document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
   });
-  if (tab === 'analytics') renderAnalytics();
+  if (tab === 'analytics') {
+      renderAnalytics();
+      // Небольшой таймаут нужен, чтобы графики корректно отрисовались после появления блока на экране
+      setTimeout(() => {
+          if(chartManagersInstance) chartManagersInstance.resize();
+          if(chartStatusesInstance) chartStatusesInstance.resize();
+      }, 100);
+  }
   if (tab === 'history') {
     const isBoss = ['admin', 'boss'].includes(state.user.role);
     if (isBoss) switchJournalTab('orders');
@@ -1148,13 +1163,14 @@ function renderAnalytics() {
   let totalTurnover = 0; 
 
   const managerStats = {}; 
+  const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
 
   filteredOrders.forEach(o => {
     const items = o.order_items || [];
     const sum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
     totalTurnover += sum;
     
-    if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0 };
+    if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0, debt: 0 };
     managerStats[o.manager].turnover += sum;
 
     if (o.is_paid) {
@@ -1162,11 +1178,16 @@ function renderAnalytics() {
       managerStats[o.manager].revenue += sum;
     } else {
       totalDebt += sum;
+      managerStats[o.manager].debt += sum;
     }
+
+    // Считаем статусы
+    if (statusCounts[o.status] !== undefined) statusCounts[o.status]++;
   });
 
-  const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].revenue - a[1].revenue);
+  const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
 
+  // Формируем HTML
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
       <div class="card" style="text-align:center; margin:0;">
@@ -1186,27 +1207,132 @@ function renderAnalytics() {
         <div style="font-size:24px;font-weight:800;">${totalTurnover.toLocaleString('ru-RU')} ₽</div>
       </div>
     </div>
+
+    <!-- Блок с графиками -->
+    <div class="row-2" style="margin-bottom:12px; grid-template-columns: 1fr; gap: 12px;">
+      <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;">
+        <h3 style="margin-top:0; font-size:16px;">Выручка и долги по менеджерам</h3>
+        <div style="flex:1; position:relative; min-height:250px;">
+          <canvas id="managerChart"></canvas>
+        </div>
+      </div>
+      
+      <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;">
+        <h3 style="margin-top:0; font-size:16px;">Статусы заказов</h3>
+        <div style="flex:1; position:relative; min-height:250px;">
+          <canvas id="statusChart"></canvas>
+        </div>
+      </div>
+    </div>
     
     <div class="card">
-      <h3 style="margin-top:0;">Выручка по менеджерам (оплаченные)</h3>
-      ${sortedManagers.map(([mgr, stats]) => `
-        <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0;">
-          <span>${mgr}</span>
-          <strong>${stats.revenue.toLocaleString('ru-RU')} ₽</strong>
-        </div>
-      `).join('') || '<div class="empty">Нет данных</div>'}
-    </div>
-
-    <div class="card">
-      <h3 style="margin-top:0;">Оборот по менеджерам (все заказы)</h3>
-      ${sortedManagers.map(([mgr, stats]) => `
-        <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0;">
-          <span>${mgr}</span>
-          <strong>${stats.turnover.toLocaleString('ru-RU')} ₽</strong>
-        </div>
-      `).join('') || '<div class="empty">Нет данных</div>'}
+      <h3 style="margin-top:0;">Финансы по менеджерам</h3>
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <thead>
+          <tr style="border-bottom:2px solid var(--border); text-align:left;">
+            <th style="padding:8px 4px;">Менеджер</th>
+            <th style="padding:8px 4px; text-align:right; color:var(--success);">Оплачено</th>
+            <th style="padding:8px 4px; text-align:right; color:var(--danger);">Долги</th>
+            <th style="padding:8px 4px; text-align:right;">Общий оборот</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${sortedManagers.map(([mgr, stats]) => `
+            <tr style="border-bottom:1px solid var(--border);">
+              <td style="padding:8px 4px; font-weight:bold;">${mgr}</td>
+              <td style="padding:8px 4px; text-align:right; color:var(--success);">${stats.revenue.toLocaleString('ru-RU')} ₽</td>
+              <td style="padding:8px 4px; text-align:right; color:var(--danger);">${stats.debt.toLocaleString('ru-RU')} ₽</td>
+              <td style="padding:8px 4px; text-align:right;">${stats.turnover.toLocaleString('ru-RU')} ₽</td>
+            </tr>
+          `).join('') || '<tr><td colspan="4" class="empty">Нет данных</td></tr>'}
+        </tbody>
+      </table>
     </div>
   `;
+
+  // --- Рендеринг графиков через Chart.js ---
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const textColor = isDark ? '#f8fafc' : '#111827';
+  const gridColor = isDark ? '#334155' : '#e5e7eb';
+
+  // Уничтожаем старые графики, чтобы не накладывались
+  if (chartManagersInstance) chartManagersInstance.destroy();
+  if (chartStatusesInstance) chartStatusesInstance.destroy();
+
+  // 1. Гистограмма по менеджерам
+  const ctxManagers = document.getElementById('managerChart').getContext('2d');
+  const mgrLabels = sortedManagers.map(m => m[0]);
+  const mgrRevenue = sortedManagers.map(m => m[1].revenue);
+  const mgrDebt = sortedManagers.map(m => m[1].debt);
+
+  chartManagersInstance = new Chart(ctxManagers, {
+    type: 'bar',
+    data: {
+      labels: mgrLabels,
+      datasets: [
+        {
+          label: 'Оплачено',
+          data: mgrRevenue,
+          backgroundColor: '#22c55e',
+          borderRadius: 4
+        },
+        {
+          label: 'Долги',
+          data: mgrDebt,
+          backgroundColor: '#ef4444',
+          borderRadius: 4
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: textColor } }
+      },
+      scales: {
+        x: { ticks: { color: textColor }, grid: { display: false } },
+        y: { ticks: { color: textColor }, grid: { color: gridColor } }
+      }
+    }
+  });
+
+  // 2. Круговая диаграмма статусов
+  const ctxStatuses = document.getElementById('statusChart').getContext('2d');
+  const stLabels = [];
+  const stData = [];
+  const stColors = [];
+  const colorMap = {
+    new: '#f59e0b', in_queue: '#6366f1', in_work: '#3b82f6', 
+    post: '#f97316', ready: '#22c55e', issued: '#94a3b8', stop: '#ef4444'
+  };
+
+  Object.entries(statusCounts).forEach(([k, v]) => {
+    if (v > 0) {
+      stLabels.push(stTranslate[k]);
+      stData.push(v);
+      stColors.push(colorMap[k]);
+    }
+  });
+
+  chartStatusesInstance = new Chart(ctxStatuses, {
+    type: 'doughnut',
+    data: {
+      labels: stLabels,
+      datasets: [{
+        data: stData,
+        backgroundColor: stColors,
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'right', labels: { color: textColor } }
+      }
+    }
+  });
 }
 
 function openOrderModal(id = null) {
@@ -1899,7 +2025,7 @@ function downloadAnalyticsExcel() {
       const sum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
       totalTurnover += sum;
       
-      if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0 };
+      if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0, debt: 0 };
       managerStats[o.manager].turnover += sum;
 
       if (o.is_paid) {
@@ -1907,6 +2033,7 @@ function downloadAnalyticsExcel() {
         managerStats[o.manager].revenue += sum;
       } else {
         totalDebt += sum;
+        managerStats[o.manager].debt += sum;
       }
     });
 
@@ -1920,11 +2047,11 @@ function downloadAnalyticsExcel() {
     csvContent += "Общий оборот;" + totalTurnover + "\n\n";
     
     csvContent += "РАЗБИВКА ПО МЕНЕДЖЕРАМ\n";
-    csvContent += "Менеджер;Оплачено (Выручка);Общий оборот\n";
+    csvContent += "Менеджер;Оплачено (Выручка);Долги;Общий оборот\n";
     
-    const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].revenue - a[1].revenue);
+    const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
     sortedManagers.forEach(([mgr, stats]) => {
-        csvContent += `"${mgr}";${stats.revenue};${stats.turnover}\n`;
+        csvContent += `"${mgr}";${stats.revenue};${stats.debt};${stats.turnover}\n`;
     });
 
     const encodedUri = encodeURI(csvContent);
