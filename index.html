@@ -165,7 +165,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       </div>
       
       <div class="filter-row" style="margin-top:8px; border-top:1px solid var(--border); padding-top:8px;">
-        <button class="btn btn-success" style="flex:1" onclick="exportToExcel()">📥 Выгрузить в Excel</button>
+        <button class="btn btn-success" style="flex:1" onclick="openExcelModal()">📥 Выгрузить в Excel</button>
       </div>
 
       <div class="filter-row">
@@ -345,6 +345,29 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('inventoryModal')">Отмена</button>
     <button class="btn btn-primary" style="flex:1" onclick="saveInventory()">Применить</button>
+  </div>
+</div></div>
+
+<!-- Модалка Экспорта Excel -->
+<div class="modal-backdrop" id="excelModal"><div class="modal" style="max-width: 400px;">
+  <h3 style="margin-top:0">Выгрузка в Excel</h3>
+  <div class="form-group">
+    <label>Что выгрузить?</label>
+    <select id="excelType" onchange="toggleExcelDates()">
+      <option value="all">Все заказы</option>
+      <option value="created">По дате заведения</option>
+      <option value="due">По дате сдачи</option>
+    </select>
+  </div>
+  <div id="excelDates" class="hidden">
+    <div class="row-2">
+      <div class="form-group"><label>С (дата)</label><input type="date" id="excelDateFrom" /></div>
+      <div class="form-group"><label>По (дата)</label><input type="date" id="excelDateTo" /></div>
+    </div>
+  </div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('excelModal')">Отмена</button>
+    <button class="btn btn-success" style="flex:1" onclick="downloadExcel()">📥 Скачать</button>
   </div>
 </div></div>
 
@@ -668,6 +691,12 @@ function renderOrders() {
 
       const itemCommentHtml = item.comment ? `<div style="font-size:12px; color:var(--text); background:rgba(255,255,255,0.05); padding:4px 8px; border-radius:4px; margin-top:4px;"><b>💬 Позиция:</b> ${item.comment}</div>` : '';
 
+      // Вывод расхода бумаги
+      let paperHtml = '';
+      if (Number(item.spent_sheets) > 0) {
+          paperHtml = `<div style="font-size:12px; color:var(--danger); margin-top:2px;">Расход бумаги: ${item.spent_sheets} лист. ${item.paper_deducted ? '(списано)' : ''}</div>`;
+      }
+
       let itemActions = '';
       
       if (item.status === 'stop') {
@@ -727,6 +756,7 @@ function renderOrders() {
         <div style="flex:1; min-width:200px;">
           <div><strong>${item.seq}. ${item.item_name}</strong> ${typeBadge}</div>
           <div style="color:var(--muted); margin-top:2px;">${item.format||''} ${item.color||''} · ${matName}</div>
+          ${paperHtml}
           ${itemCommentHtml}
           <div style="display:flex; gap:4px; margin-top:6px; flex-wrap:wrap;">${itemActions}</div>
         </div>
@@ -1003,7 +1033,7 @@ function renderDraftItems() {
 
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0">
-          <label style="font-size:11px;color:var(--muted)">Расход бум. (листов)</label>
+          <label style="font-size:11px;color:var(--muted)">Расход бум. (0 - не списывать)</label>
           <input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" />
         </div>
         <div class="form-group" style="margin-bottom:0">
@@ -1095,7 +1125,18 @@ async function saveOrder() {
       // Детальное сравнение
       if (oldOrder.number !== orderData.number) logDetails.push(`Номер заказа: "${oldOrder.number}" → "${orderData.number}"`);
       if ((oldOrder.due_date || '') !== (orderData.due_date || '')) logDetails.push(`Дата сдачи: "${oldOrder.due_date || 'пусто'}" → "${orderData.due_date || 'пусто'}"`);
-      if ((oldOrder.due_time || '') !== (orderData.due_time || '')) logDetails.push(`Время сдачи: "${oldOrder.due_time || 'пусто'}" → "${orderData.due_time || 'пусто'}"`);
+      
+      const oldTimeStr = oldOrder.due_time ? oldOrder.due_time.substring(0, 5) : '';
+      const newTimeStr = orderData.due_time ? orderData.due_time.substring(0, 5) : '';
+      if (oldTimeStr !== newTimeStr) logDetails.push(`Время сдачи: "${oldTimeStr || 'пусто'}" → "${newTimeStr || 'пусто'}"`);
+      
+      if (oldOrder.client_id !== orderData.client_id) {
+          const oldClientName = oldOrder.clients ? oldOrder.clients.name : 'Не указан';
+          const newClient = state.clients.find(c => c.id === orderData.client_id);
+          const newClientName = newClient ? newClient.name : 'Не указан';
+          logDetails.push(`Клиент: "${oldClientName}" → "${newClientName}"`);
+      }
+
       if ((oldOrder.comment || '') !== (orderData.comment || '')) {
           logDetails.push(`Комментарий к заказу: "${oldOrder.comment || 'пусто'}" → "${orderData.comment || 'пусто'}"`);
       }
@@ -1216,10 +1257,14 @@ async function changeItemStatus(itemId, orderId, newStatus) {
 
   let updateData = { status: newStatus };
 
+  // ЛОГИКА СПИСАНИЯ: Проверяем, есть ли вообще расход бумаги (больше 0)
   if (newStatus === 'in_work' && item.status !== 'in_work' && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
       try {
           const mat = state.materials.find(m => m.id === item.material_id);
           if (mat) {
+              if (Number(mat.qty) < Number(item.spent_sheets)) {
+                  return alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0 в заказе, чтобы не списывать бумагу.`);
+              }
               const newQty = Number(mat.qty) - Number(item.spent_sheets);
               await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
               await db.from('stock_logs').insert([{
@@ -1368,22 +1413,63 @@ async function deleteOrder(id) {
   }
 }
 
-function exportToExcel() {
+// --- ЭКСПОРТ В EXCEL ---
+function openExcelModal() {
+    document.getElementById('excelModal').classList.add('open');
+    toggleExcelDates();
+}
+
+function toggleExcelDates() {
+    const type = document.getElementById('excelType').value;
+    const datesDiv = document.getElementById('excelDates');
+    if (type === 'all') {
+        datesDiv.classList.add('hidden');
+    } else {
+        datesDiv.classList.remove('hidden');
+    }
+}
+
+function downloadExcel() {
   if (!state.orders.length) return alert('Нет заказов для выгрузки');
   
+  const type = document.getElementById('excelType').value;
+  const dateFrom = document.getElementById('excelDateFrom').value;
+  const dateTo = document.getElementById('excelDateTo').value;
+
+  let filtered = state.orders;
+
+  if (type === 'created') {
+      filtered = state.orders.filter(o => {
+          if (!o.created_at) return false;
+          const d = new Date(o.created_at).toLocaleDateString('en-CA');
+          if (dateFrom && d < dateFrom) return false;
+          if (dateTo && d > dateTo) return false;
+          return true;
+      });
+  } else if (type === 'due') {
+      filtered = state.orders.filter(o => {
+          if (!o.due_date) return false;
+          if (dateFrom && o.due_date < dateFrom) return false;
+          if (dateTo && o.due_date > dateTo) return false;
+          return true;
+      });
+  }
+
+  if (!filtered.length) return alert('Нет заказов за выбранный период');
+
   let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
   csvContent += "Номер;Клиент;Статус;Сумма;Оплачен;Менеджер;Дата сдачи\n";
   
-  state.orders.forEach(o => {
+  filtered.forEach(o => {
     const total = (o.order_items || []).reduce((acc, item) => acc + Number(item.sum || 0), 0);
     const row = [
-      o.number, 
-      o.clients ? o.clients.name : '', 
-      o.status, 
+      `"${o.number}"`, 
+      `"${o.clients ? o.clients.name : ''}"`, 
+      `"${o.status}"`, 
       total, 
-      o.is_paid ? 'Да' : 'Нет', 
-      o.manager, 
-      o.due_date || ''
+      `"${o.is_paid ? 'Да' : 'Нет'}"`, 
+      `"${o.manager}"`, 
+      `"${o.due_date || ''}"`
     ].join(";");
     csvContent += row + "\n";
   });
@@ -1395,6 +1481,7 @@ function exportToExcel() {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  closeModal('excelModal');
 }
 
 async function copyOrder(id) {
@@ -1474,6 +1561,8 @@ function openItemModal(id = null) {
 async function saveItem() {
   const id = document.getElementById('editItemId').value; const data = { name: document.getElementById('itemName').value.trim(), category: document.getElementById('itemCategory').value, qty: Number(document.getElementById('itemQty').value), min_qty: Number(document.getElementById('itemMinQty').value) };
   if (!data.name) return alert('Введите название');
+  if (data.qty < 0) return alert('Остаток не может быть отрицательным!');
+  
   if (id) { 
     const { error } = await db.from('materials').update(data).eq('id', id); 
     if(error) return alert(error.message); 
@@ -1505,6 +1594,7 @@ async function saveInventory() {
   if (!m) return;
   
   const newQty = Number(m.qty) + addQty;
+  if (newQty < 0) return alert('Итоговый остаток не может быть отрицательным!');
   
   await db.from('materials').update({ qty: newQty }).eq('id', id);
   await db.from('stock_logs').insert([{
