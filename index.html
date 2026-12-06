@@ -252,7 +252,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
           <input type="text" id="newStaffPassword" placeholder="Пароль (1234)" />
         </div>
         <button class="btn btn-success btn-sm" style="width:100%" onclick="addStaff()">Создать аккаунт</button>
-        <div style="font-size:11px; color:var(--warning); margin-top:8px;">* Пароль нужно будет создать вручную в панели Supabase (Auth -> Users).</div>
       </div>
       <div id="staffList"></div>
     </div>
@@ -723,7 +722,6 @@ function renderOrders() {
     const stMap = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
     const stClass = { new:'st-new', in_queue:'st-queue', in_work:'st-inwork', post:'st-post', ready:'st-ready', issued:'st-issued', stop:'st-stop' };
     
-    // Скрываем общий статус заказа, если позиций больше 1 и они не все готовы/отданы
     let showOrderStatus = true;
     if (items.length > 1) {
         const statuses = items.map(i => i.status);
@@ -741,7 +739,6 @@ function renderOrders() {
 
       const itemCommentHtml = item.comment ? `<div style="font-size:12px; color:var(--text); background:rgba(255,255,255,0.05); padding:4px 8px; border-radius:4px; margin-top:4px;"><b>💬 Позиция:</b> ${item.comment}</div>` : '';
 
-      // Вывод расхода бумаги
       let paperHtml = '';
       if (Number(item.spent_sheets) > 0) {
           paperHtml = `<div style="font-size:12px; color:var(--danger); margin-top:2px;">Расход бумаги: ${item.spent_sheets} лист. ${item.paper_deducted ? '(списано)' : ''}</div>`;
@@ -756,7 +753,6 @@ function renderOrders() {
               itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`;
           }
           
-          // --- ЛОГИКА ДЛЯ ПЕРЕРАЗМЕЩЕНИЯ ---
           if (item.item_type === 'sub') {
               if (item.status === 'in_queue' && item.is_delivered) {
                   itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
@@ -769,7 +765,6 @@ function renderOrders() {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'issued')">Отдан</button>`;
               }
           } 
-          // --- ЛОГИКА ДЛЯ СВОЕГО ПРОИЗВОДСТВА ---
           else {
               if (item.status === 'in_queue' && isProd) {
                   itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_work')">В печать</button>`;
@@ -1318,7 +1313,6 @@ async function changeItemStatus(itemId, orderId, newStatus) {
 
   let updateData = { status: newStatus };
 
-  // ЛОГИКА СПИСАНИЯ: Проверяем, есть ли вообще расход бумаги (больше 0)
   if (newStatus === 'in_work' && item.status !== 'in_work' && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
       try {
           const mat = state.materials.find(m => m.id === item.material_id);
@@ -1474,7 +1468,6 @@ async function deleteOrder(id) {
   }
 }
 
-// --- ЭКСПОРТ В EXCEL (Заказы) ---
 function openExcelModal() {
     document.getElementById('excelModal').classList.add('open');
     toggleExcelDates();
@@ -1557,7 +1550,6 @@ function downloadExcel() {
   closeModal('excelModal');
 }
 
-// --- ЭКСПОРТ В EXCEL (Склад) ---
 function downloadStockExcel() {
     if (!state.materials.length) return alert('Склад пуст');
     let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
@@ -1584,7 +1576,6 @@ function downloadStockExcel() {
     document.body.removeChild(link);
 }
 
-// --- ЭКСПОРТ В EXCEL (Аналитика) ---
 function downloadAnalyticsExcel() {
     if (!state.orders.length) return alert('Нет данных для выгрузки');
     
@@ -1749,7 +1740,6 @@ async function saveItem() {
   closeModal('itemModal'); await loadAllData();
 }
 
-// МОДАЛКА ИНВЕНТАРИЗАЦИИ
 function openInventoryModal(id) {
   const m = state.materials.find(x => x.id === id);
   if (!m) return;
@@ -1796,20 +1786,28 @@ async function addStaff() {
   const name = document.getElementById('newStaffName').value.trim();
   const email = document.getElementById('newStaffEmail').value.trim();
   const role = document.getElementById('newStaffRole').value;
+  const password = document.getElementById('newStaffPassword').value.trim();
 
-  if (!name || !email) return alert('Заполните имя и email');
+  if (!name || !email || !password) return alert('Заполните имя, email и пароль');
 
   const exists = state.staffList.find(s => s.email === email);
   if (exists) return alert('Сотрудник с таким email уже есть в базе');
 
-  const { error } = await db.from('staff').insert([{ name, email, role }]);
+  // Вызываем RPC-функцию, которая создаст пользователя в auth.users и public.staff
+  const { error } = await db.rpc('create_employee', {
+    p_email: email,
+    p_password: password,
+    p_name: name,
+    p_role: role
+  });
   
   if (error) {
     alert('Ошибка: ' + error.message);
   } else {
-    alert(`Сотрудник ${name} добавлен в базу!\n\nВАЖНО: Не забудьте создать для него логин и пароль в панели Supabase -> Authentication -> Users с email: ${email}`);
+    alert(`Сотрудник ${name} успешно создан!\nEmail: ${email}\nПароль: ${password}`);
     document.getElementById('newStaffName').value = '';
     document.getElementById('newStaffEmail').value = '';
+    document.getElementById('newStaffPassword').value = '';
     await loadAllData();
   }
 }
