@@ -79,6 +79,10 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .cat-header{font-size:13px;font-weight:800;color:var(--primary);text-transform:uppercase;margin:16px 0 8px}
 .card-actions{display:grid; gap:8px; margin-top:12px;}
 input[list]::-webkit-calendar-picker-indicator { display: none !important; }
+
+/* Панель массовых действий */
+#bulkActionsBar { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:var(--card); border:2px solid var(--primary); padding:12px 16px; border-radius:12px; display:flex; align-items:center; gap:12px; z-index:50; box-shadow:0 8px 24px rgba(0,0,0,0.5); width:90%; max-width:600px; justify-content:space-between; animation: slideUp 0.3s ease; }
+@keyframes slideUp { from { bottom: 40px; opacity: 0; } to { bottom: 80px; opacity: 1; } }
 </style>
 </head>
 <body>
@@ -170,7 +174,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
       <div class="filter-row">
         <button class="btn btn-outline btn-sm" style="flex:1" onclick="openClientsModal()">👥 Клиенты</button>
-        <button class="btn btn-outline btn-sm" style="flex:1" onclick="openTemplatesModal()">📋 Шаблоны</button>
+        <button class="btn btn-outline btn-sm" id="btnTemplates" style="flex:1" onclick="openTemplatesModal()">📋 Шаблоны</button>
       </div>
     </div>
     <div id="ordersList"></div>
@@ -229,11 +233,11 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     </div>
     
     <div style="display:flex; gap:10px; margin-bottom:12px;">
-      <button class="btn btn-primary" style="flex:1" onclick="switchJournalTab('orders')" id="btn-journal-orders">История заказов</button>
-      <button class="btn btn-outline" style="flex:1" onclick="switchJournalTab('stock')" id="btn-journal-stock">Движение склада</button>
+      <button class="btn btn-primary hidden" style="flex:1" onclick="switchJournalTab('orders')" id="btn-journal-orders">История заказов</button>
+      <button class="btn btn-primary" style="flex:1" onclick="switchJournalTab('stock')" id="btn-journal-stock">Движение склада</button>
     </div>
 
-    <div id="journalOrdersList"></div>
+    <div id="journalOrdersList" class="hidden"></div>
     <div id="journalStockList" class="hidden"></div>
   </section>
 
@@ -265,6 +269,16 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 Журнал</button>
   <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
 </nav>
+
+<!-- Панель массовых действий -->
+<div id="bulkActionsBar" class="hidden">
+  <div style="font-weight:bold; color:var(--text);">Выбрано: <span id="selectedCountText">0</span></div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+    <button class="btn btn-primary btn-sm" id="btnBulkMerge" onclick="mergeSelectedOrders()">Объединить в новый</button>
+    <button class="btn btn-danger btn-sm" onclick="deleteSelectedOrders()">Удалить выбранные</button>
+    <button class="btn btn-outline btn-sm" onclick="clearSelection()">Отмена</button>
+  </div>
+</div>
 
 <!-- Модалки -->
 <div class="modal-backdrop" id="orderModal"><div class="modal">
@@ -316,7 +330,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <div class="stock-box" style="margin-bottom:16px; background:var(--bg); padding:12px; border-radius:10px; display:flex; justify-content:space-between; font-weight:bold; font-size:18px;"><span>Итого:</span> <span id="ordTotalSum">0 ₽</span></div>
   <div class="toolbar" style="margin-bottom:0; display:flex; gap:8px; flex-wrap:wrap">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('orderModal')">Отмена</button>
-    <button class="btn btn-warning" style="flex:1" onclick="saveAsTemplate()">Сохранить как шаблон</button>
+    <button class="btn btn-warning" id="btnSaveTemplate" style="flex:1" onclick="saveAsTemplate()">Сохранить как шаблон</button>
     <button class="btn btn-primary" id="btnSaveOrder" style="flex:1" onclick="saveOrder()">Сохранить</button>
   </div>
 </div></div>
@@ -410,6 +424,7 @@ const THEME_KEY = 'print_crm_theme';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [] };
 let draftOrderItems = [];
+let selectedOrders = []; // Для массового выделения
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
@@ -542,11 +557,26 @@ async function handleLoginSuccess(email) {
   document.getElementById('activeStaffRole').textContent = state.user.role;
 
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
   const isBoss = ['admin', 'boss'].includes(state.user.role);
   
+  // Права доступа: кнопки создания/копирования/шаблонов
   document.getElementById('btnAddOrder').style.display = isManager ? 'flex' : 'none';
-  document.getElementById('nav-history').classList.toggle('hidden', !isBoss);
+  document.getElementById('btnSaveTemplate').style.display = isManager ? 'flex' : 'none';
+  document.getElementById('btnTemplates').style.display = isManager ? 'flex' : 'none';
   
+  // Журнал: доступен всем, но настройки только боссу
+  document.getElementById('nav-history').classList.remove('hidden');
+  document.getElementById('nav-settings').classList.toggle('hidden', !isBoss);
+  
+  // Внутри журнала: История заказов только для админа/босса
+  document.getElementById('btn-journal-orders').classList.toggle('hidden', !isBoss);
+  
+  if (!isBoss) {
+      // Если не босс, принудительно включаем вкладку склада в журнале
+      switchJournalTab('stock');
+  }
+
   const staffForm = document.getElementById('addStaffForm');
   if (isBoss) staffForm.classList.remove('hidden');
   else staffForm.classList.add('hidden');
@@ -592,14 +622,24 @@ function switchTab(tab) {
     document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
   });
   if (tab === 'analytics') renderAnalytics();
-  if (tab === 'history') switchJournalTab('orders');
+  if (tab === 'history') {
+    const isBoss = ['admin', 'boss'].includes(state.user.role);
+    if (isBoss) switchJournalTab('orders');
+    else switchJournalTab('stock');
+  }
 }
 
 function switchJournalTab(type) {
   document.getElementById('journalOrdersList').classList.toggle('hidden', type !== 'orders');
   document.getElementById('journalStockList').classList.toggle('hidden', type !== 'stock');
-  document.getElementById('btn-journal-orders').className = type === 'orders' ? 'btn btn-primary' : 'btn btn-outline';
-  document.getElementById('btn-journal-stock').className = type === 'stock' ? 'btn btn-primary' : 'btn btn-outline';
+  
+  const btnOrders = document.getElementById('btn-journal-orders');
+  const btnStock = document.getElementById('btn-journal-stock');
+  
+  if(!btnOrders.classList.contains('hidden')) {
+      btnOrders.className = type === 'orders' ? 'btn btn-primary' : 'btn btn-outline';
+  }
+  btnStock.className = type === 'stock' ? 'btn btn-primary' : 'btn btn-outline';
 }
 
 function renderHistory() {
@@ -618,7 +658,6 @@ function renderHistory() {
   
   el.innerHTML = filtered.map(h => {
     let user = h.author_name || 'Система';
-    
     return `<div class="card" style="padding:10px; margin-bottom:8px">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
       <div style="font-size:14px; font-weight:600">${h.log_text}</div>
@@ -710,6 +749,11 @@ function renderOrders() {
     return true;
   });
 
+  // Удаляем из выбранных те, которые не попали в фильтр
+  const filteredIds = filtered.map(o => o.id);
+  selectedOrders = selectedOrders.filter(id => filteredIds.includes(id));
+  updateBulkActionsUI();
+
   const list = document.getElementById('ordersList');
   if (!filtered.length) { list.innerHTML = '<div class="empty">Заказов нет</div>'; return; }
   
@@ -722,6 +766,8 @@ function renderOrders() {
     const stMap = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
     const stClass = { new:'st-new', in_queue:'st-queue', in_work:'st-inwork', post:'st-post', ready:'st-ready', issued:'st-issued', stop:'st-stop' };
     
+    const isSelected = selectedOrders.includes(o.id);
+
     let showOrderStatus = true;
     if (items.length > 1) {
         const statuses = items.map(i => i.status);
@@ -818,9 +864,18 @@ function renderOrders() {
 
     const commentHtml = o.comment ? `<div style="margin-top:8px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word;"><strong>💬 Заказ:</strong> ${o.comment}</div>` : '';
 
-    let orderActions = `<button class="btn btn-outline btn-sm" onclick="copyOrder('${o.id}')">Копировать</button>`;
-    orderActions += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
-    orderActions += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="deleteOrder('${o.id}')">Удалить</button>`;
+    let orderActions = '';
+    
+    // Кнопку копировать даем только менеджерам/боссам/админам
+    if (isManager) {
+        orderActions += `<button class="btn btn-outline btn-sm" onclick="copyOrder('${o.id}')">Копировать</button>`;
+    }
+    
+    // Изменить даем всем (и производству тоже, чтобы могли править ошибки)
+    if (isManager || isProd) {
+        orderActions += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
+        orderActions += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="deleteOrder('${o.id}')">Удалить</button>`;
+    }
 
     let stopBtn = '';
     if (o.status === 'stop') {
@@ -829,18 +884,22 @@ function renderOrders() {
         stopBtn = `<button class="btn btn-danger btn-sm" onclick="toggleOrderStop('${o.id}', '${o.status}')">Стоп заказа</button>`;
     }
 
-    return `<div class="card ${o.is_paid?'paid':''} ${o.status==='stop'?'stopped':''}">
+    return `<div class="card ${o.is_paid?'paid':''} ${o.status==='stop'?'stopped':''}" style="border-color: ${isSelected ? 'var(--primary)' : ''}; box-shadow: ${isSelected ? '0 0 0 2px var(--primary)' : ''};">
       <div class="item-top">
-        <div>
-          <div class="item-meta" style="display:flex; justify-content:space-between;">
-            <span>№ ${o.number} · ${o.clients ? o.clients.name : 'Без клиента'}</span>
+        <div style="display:flex; align-items:flex-start; gap:10px;">
+          <!-- Чекбокс для массового выделения -->
+          <input type="checkbox" onchange="toggleOrderSelection('${o.id}')" ${isSelected ? 'checked' : ''} style="width:22px; height:22px; margin-top:4px; cursor:pointer;">
+          <div>
+            <div class="item-meta" style="display:flex; justify-content:space-between;">
+              <span>№ ${o.number} · ${o.clients ? o.clients.name : 'Без клиента'}</span>
+            </div>
+            <h3 class="item-title" style="margin-top:4px;">
+              ${o.clients ? o.clients.name : 'Заказ'} 
+              ${showOrderStatus ? `<span class="status-badge ${stClass[o.status]}">${stMap[o.status]}</span>` : ''}
+            </h3>
+            <div class="item-meta">Сдать: <strong>${dateStr} ${timeStr}</strong></div>
+            <div class="item-meta" style="margin-top:2px">Заведен: ${createdStr} · Менеджер: ${o.manager}</div>
           </div>
-          <h3 class="item-title" style="margin-top:4px;">
-            ${o.clients ? o.clients.name : 'Заказ'} 
-            ${showOrderStatus ? `<span class="status-badge ${stClass[o.status]}">${stMap[o.status]}</span>` : ''}
-          </h3>
-          <div class="item-meta">Сдать: <strong>${dateStr} ${timeStr}</strong></div>
-          <div class="item-meta" style="margin-top:2px">Заведен: ${createdStr} · Менеджер: ${o.manager}</div>
         </div>
         <div>${stopBtn}</div>
       </div>
@@ -860,6 +919,104 @@ function renderOrders() {
     </div>`;
   }).join('');
 }
+
+// --- ЛОГИКА МАССОВОГО ВЫДЕЛЕНИЯ ---
+
+function toggleOrderSelection(id) {
+    if (selectedOrders.includes(id)) {
+        selectedOrders = selectedOrders.filter(x => x !== id);
+    } else {
+        selectedOrders.push(id);
+    }
+    renderOrders(); // Перерисовываем для обновления галочек и рамок
+}
+
+function clearSelection() {
+    selectedOrders = [];
+    renderOrders();
+}
+
+function updateBulkActionsUI() {
+    const bar = document.getElementById('bulkActionsBar');
+    const countText = document.getElementById('selectedCountText');
+    if (selectedOrders.length > 0) {
+        bar.classList.remove('hidden');
+        countText.textContent = selectedOrders.length;
+    } else {
+        bar.classList.add('hidden');
+    }
+}
+
+function mergeSelectedOrders() {
+    if (selectedOrders.length < 2) return alert("Выберите хотя бы 2 заказа для объединения.");
+    
+    const selectedData = state.orders.filter(o => selectedOrders.includes(o.id));
+    
+    // Проверка: все ли заказы от одного клиента
+    const clientIds = [...new Set(selectedData.map(o => o.client_id))];
+    if (clientIds.length > 1) {
+        return alert("Ошибка! Объединять можно только заказы от ОДНОГО клиента.");
+    }
+    
+    // Собираем все позиции
+    let mergedItems = [];
+    selectedData.forEach(o => {
+        (o.order_items || []).forEach(item => {
+            mergedItems.push({...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false});
+        });
+    });
+
+    // Настраиваем модалку под объединенный заказ
+    document.getElementById('editOrderId').value = '';
+    document.getElementById('orderModalTitle').textContent = 'Объединенный заказ';
+    document.getElementById('ordNumber').value = Math.floor(Math.random() * 9000) + 1000;
+    
+    const today = new Date();
+    document.getElementById('ordDueDate').value = `${String(today.getDate()).padStart(2,'0')}.${String(today.getMonth()+1).padStart(2,'0')}.${today.getFullYear()}`;
+    document.getElementById('ordDueTime').value = ''; 
+    
+    const client = state.clients.find(c => c.id === clientIds[0]);
+    document.getElementById('ordClientSearch').value = client ? client.name : '';
+    document.getElementById('ordClient').value = clientIds[0];
+    document.getElementById('ordComment').value = 'Объединено из заказов: ' + selectedData.map(o => '№' + o.number).join(', ');
+
+    draftOrderItems = mergedItems;
+    onClientSelectChange();
+    renderDraftItems();
+    
+    document.getElementById('orderModal').classList.add('open');
+    clearSelection();
+}
+
+async function deleteSelectedOrders() {
+    if (!confirm(`Вы уверены, что хотите безвозвратно удалить выбранные заказы (${selectedOrders.length} шт)?`)) return;
+    
+    const btn = document.querySelector('#bulkActionsBar button.btn-danger');
+    btn.disabled = true; btn.textContent = 'Удаление...';
+    
+    try {
+        // Удаляем позиции
+        await db.from('order_items').delete().in('order_id', selectedOrders);
+        // Удаляем сами заказы
+        const { error } = await db.from('orders').delete().in('id', selectedOrders);
+        
+        if (error) throw new Error(error.message);
+        
+        await db.from('journal_logs').insert([{
+            log_text: `Массовое удаление заказов (${selectedOrders.length} шт)`, 
+            author_name: state.user.name
+        }]);
+        
+        clearSelection();
+        await loadAllData();
+    } catch (err) {
+        alert('Ошибка при удалении: ' + err.message);
+    } finally {
+        btn.disabled = false; btn.textContent = 'Удалить выбранные';
+    }
+}
+
+// ----------------------------------
 
 function renderAnalytics() {
   const dateFromRaw = document.getElementById('anaDateFrom').value.trim();
@@ -1004,6 +1161,40 @@ function openOrderModal(id = null) {
       });
   }, 50);
 
+  document.getElementById('orderModal').classList.add('open');
+}
+
+async function copyOrder(id) {
+  const o = state.orders.find(x => x.id === id);
+  if (!o) return;
+  
+  // Настраиваем форму под КОПИЮ
+  document.getElementById('editOrderId').value = '';
+  document.getElementById('orderModalTitle').textContent = 'Копия заказа (Новый)';
+  document.getElementById('ordNumber').value = Math.floor(Math.random() * 9000) + 1000;
+  
+  const today = new Date();
+  document.getElementById('ordDueDate').value = `${String(today.getDate()).padStart(2,'0')}.${String(today.getMonth()+1).padStart(2,'0')}.${today.getFullYear()}`;
+  document.getElementById('ordDueTime').value = ''; 
+  
+  const client = state.clients.find(c => c.id === o.client_id);
+  document.getElementById('ordClientSearch').value = client ? client.name : '';
+  document.getElementById('ordClient').value = o.client_id || '';
+  
+  document.getElementById('ordComment').value = o.comment || ''; 
+
+  // Копируем ВСЕ позиции, сбрасывая их ID, статусы и списанную бумагу
+  draftOrderItems = (o.order_items || []).map(item => ({
+      ...item, 
+      id: undefined, 
+      seq: undefined, 
+      status: 'new', 
+      paper_deducted: false, 
+      is_delivered: false
+  }));
+
+  onClientSelectChange();
+  renderDraftItems();
   document.getElementById('orderModal').classList.add('open');
 }
 
@@ -1650,17 +1841,6 @@ function downloadAnalyticsExcel() {
     document.body.removeChild(link);
 }
 
-async function copyOrder(id) {
-  const o = state.orders.find(x => x.id === id);
-  draftOrderItems = (o.order_items || []).map(item => ({...item, id: undefined, status: 'new', paper_deducted: false, is_delivered: false}));
-  openOrderModal(null);
-  const client = state.clients.find(c => c.id === o.client_id);
-  document.getElementById('ordClientSearch').value = client ? client.name : '';
-  document.getElementById('ordClient').value = o.client_id || '';
-  document.getElementById('ordComment').value = o.comment || '';
-  onClientSelectChange(); renderDraftItems();
-}
-
 function openClientsModal() { renderClientsList(); document.getElementById('clientsModal').classList.add('open'); }
 function renderClientsList() {
   const el = document.getElementById('clientsList');
@@ -1786,7 +1966,6 @@ function renderSettingsStaff() {
     
     let roleControl = `<span class="badge">${s.role}</span>`;
     
-    // Если текущий пользователь - босс/админ, и это не его аккаунт, даем возможность менять роль
     if (isBoss && !isSelf) {
       const roleOptions = [
         { val: 'admin', label: 'Админ' },
@@ -1855,7 +2034,7 @@ async function updateStaffRole(id, newRole, name) {
       log_text: `Изменена роль сотрудника ${name} на "${newRole}"`,
       author_name: state.user.name
     }]);
-    await loadAllData(); // Перезагружаем данные, чтобы обновить список
+    await loadAllData(); 
   }
 }
 
