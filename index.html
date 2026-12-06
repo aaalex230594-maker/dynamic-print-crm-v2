@@ -40,7 +40,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .btn:active{opacity:.8}.btn-sm{min-height:36px;padding:6px 10px;font-size:12px}
 .btn-primary{background:var(--primary);color:#fff}.btn-success{background:var(--success);color:#fff}.btn-danger{background:var(--danger);color:#fff}.btn-warning{background:var(--warning);color:#fff}
 .btn-outline{background:var(--card);color:var(--text);border:1px solid var(--border)}
-.card{background:var(--card);border-radius:var(--radius);padding:14px;margin-bottom:12px;border:1px solid var(--border);box-shadow:var(--shadow);transition:background .3s}
+.card{background:var(--card);border-radius:var(--radius);padding:14px;margin-bottom:12px;border:1px solid var(--border);box-shadow:var(--shadow);transition:background .3s; word-break: break-word; overflow-wrap: anywhere;}
 .card.low-stock{border-color:#fca5a5;background-color:#fef2f2}
 .card.paid{border-color:#86efac;background-color:#f0fdf4}
 .card.stopped{border-color:#fca5a5;background-color:#fef2f2}
@@ -500,11 +500,8 @@ function syncExcelDate(picker, textId) {
   }
 }
 
-// Функция для получения следующего порядкового номера
 function getNextOrderNumber() {
   if (!state.orders || state.orders.length === 0) return 1000;
-  
-  // Извлекаем все числа из номеров заказов
   const numbers = state.orders.map(o => parseInt(o.number.replace(/\D/g, '')) || 0);
   const max = Math.max(...numbers);
   return max + 1;
@@ -569,18 +566,13 @@ async function handleLoginSuccess(email) {
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
   const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
   const isBoss = ['admin', 'boss'].includes(state.user.role);
-  const isProdOnly = state.user.role === 'production';
   
-  // Права доступа: кнопки создания/копирования/шаблонов
   document.getElementById('btnAddOrder').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnSaveTemplate').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnTemplates').style.display = isManager ? 'flex' : 'none';
   
-  // Журнал: доступен всем, но настройки только боссу
   document.getElementById('nav-history').classList.remove('hidden');
   document.getElementById('nav-settings').classList.toggle('hidden', !isBoss);
-  
-  // Внутри журнала: История заказов только для админа/босса
   document.getElementById('btn-journal-orders').classList.toggle('hidden', !isBoss);
   
   if (!isBoss) {
@@ -668,7 +660,7 @@ function renderHistory() {
   
   el.innerHTML = filtered.map(h => {
     let user = h.author_name || 'Система';
-    return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word;">
+    return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
       <div style="font-size:14px; font-weight:600">${h.log_text}</div>
     </div>`;
@@ -687,7 +679,7 @@ function renderStockLogs() {
         qtyStr = `<span style="color:var(--danger)">-${log.qty}</span>`;
     }
 
-    return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word;">
+    return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;">
       <div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div>
       <div style="font-size:14px; font-weight:600;">${log.material_name}: ${qtyStr} лист.</div>
       <div style="font-size:12px; color:var(--muted)">${typeStr}</div>
@@ -759,7 +751,6 @@ function renderOrders() {
     return true;
   });
 
-  // Удаляем из выбранных те, которые не попали в фильтр
   const filteredIds = filtered.map(o => o.id);
   selectedOrders = selectedOrders.filter(id => filteredIds.includes(id));
   updateBulkActionsUI();
@@ -794,7 +785,7 @@ function renderOrders() {
         ? `<span style="color:var(--warning); font-size:10px; border:1px solid var(--warning); padding:1px 4px; border-radius:4px; margin-left:5px;">Переразмещение</span>` 
         : `<span style="color:var(--primary); font-size:10px; border:1px solid var(--primary); padding:1px 4px; border-radius:4px; margin-left:5px;">Своё пр-во</span>`;
 
-      const itemCommentHtml = item.comment ? `<div style="font-size:12px; color:var(--text); background:rgba(255,255,255,0.05); padding:4px 8px; border-radius:4px; margin-top:4px; word-break: break-word;"><b>💬 Позиция:</b> ${item.comment}</div>` : '';
+      const itemCommentHtml = item.comment ? `<div style="font-size:12px; color:var(--text); background:rgba(255,255,255,0.05); padding:4px 8px; border-radius:4px; margin-top:4px; word-break: break-word; overflow-wrap: anywhere;"><b>💬 Позиция:</b> ${item.comment}</div>` : '';
 
       let paperHtml = '';
       if (Number(item.spent_sheets) > 0) {
@@ -855,7 +846,7 @@ function renderOrders() {
       }
 
       return `<div style="display:flex;justify-content:space-between;font-size:13px;border-bottom:1px dashed var(--border);padding:8px 0; flex-wrap:wrap; gap:8px;">
-        <div style="flex:1; min-width:200px; word-break: break-word;">
+        <div style="flex:1; min-width:200px; word-break: break-word; overflow-wrap: anywhere;">
           <div><strong>${item.seq}. ${item.item_name}</strong> ${typeBadge}</div>
           <div style="color:var(--muted); margin-top:2px;">${item.format||''} ${item.color||''} · ${matName}</div>
           ${paperHtml}
@@ -873,34 +864,32 @@ function renderOrders() {
     const dateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
     const createdStr = o.created_at ? new Date(o.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
 
-    const commentHtml = o.comment ? `<div style="margin-top:8px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word;"><strong>💬 Заказ:</strong> ${o.comment}</div>` : '';
+    const commentHtml = o.comment ? `<div style="margin-top:8px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word; overflow-wrap: anywhere;"><strong>💬 Заказ:</strong> ${o.comment}</div>` : '';
 
     let orderActions = '';
     
-    // Кнопку копировать даем только менеджерам/боссам/админам
     if (isManager) {
         orderActions += `<button class="btn btn-outline btn-sm" onclick="copyOrder('${o.id}')">Копировать</button>`;
     }
     
-    // Изменить даем всем (и производству тоже, чтобы могли править ошибки)
     if (isManager || isProd) {
         orderActions += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
     }
 
-    // Удалить даем только менеджерам/боссам/админам
     if (isManager) {
         orderActions += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="deleteOrder('${o.id}')">Удалить</button>`;
     }
 
     let stopBtn = '';
-    if (o.status === 'stop') {
-        stopBtn = `<button class="btn btn-primary btn-sm" onclick="toggleOrderStop('${o.id}', '${o.status}')">Снять стоп с заказа</button>`;
-    } else if (o.status !== 'issued' && isManager) {
-        // Стоп заказа тоже даем только менеджерам
-        stopBtn = `<button class="btn btn-danger btn-sm" onclick="toggleOrderStop('${o.id}', '${o.status}')">Стоп заказа</button>`;
+    // Показываем кнопку общего стопа только если позиций больше 1
+    if (items.length > 1) {
+        if (o.status === 'stop') {
+            stopBtn = `<button class="btn btn-primary btn-sm" onclick="toggleOrderStop('${o.id}', '${o.status}')">Снять общий стоп</button>`;
+        } else if (o.status !== 'issued' && isManager) {
+            stopBtn = `<button class="btn btn-danger btn-sm" onclick="toggleOrderStop('${o.id}', '${o.status}')">Стоп всего заказа</button>`;
+        }
     }
 
-    // Кнопка оплаты только для менеджеров, для производства просто текст (или вообще скрыть, но оставим статус)
     let paidBtnHtml = '';
     if (isManager) {
         paidBtnHtml = `<button class="btn btn-sm ${o.is_paid?'btn-success':'btn-outline'}" onclick="togglePaid('${o.id}', ${o.is_paid})">${o.is_paid?'✓ Оплачен':'Не оплачен'}</button>`;
@@ -911,9 +900,8 @@ function renderOrders() {
     return `<div class="card ${o.is_paid?'paid':''} ${o.status==='stop'?'stopped':''}" style="border-color: ${isSelected ? 'var(--primary)' : ''}; box-shadow: ${isSelected ? '0 0 0 2px var(--primary)' : ''};">
       <div class="item-top">
         <div style="display:flex; align-items:flex-start; gap:10px;">
-          <!-- Чекбокс для массового выделения (только для менеджеров) -->
           ${isManager ? `<input type="checkbox" onchange="toggleOrderSelection('${o.id}')" ${isSelected ? 'checked' : ''} style="width:22px; height:22px; margin-top:4px; cursor:pointer;">` : ''}
-          <div style="word-break: break-word;">
+          <div style="word-break: break-word; overflow-wrap: anywhere;">
             <div class="item-meta" style="display:flex; justify-content:space-between;">
               <span>№ ${o.number} · ${o.clients ? o.clients.name : 'Без клиента'}</span>
             </div>
@@ -976,13 +964,11 @@ function mergeSelectedOrders() {
     
     const selectedData = state.orders.filter(o => selectedOrders.includes(o.id));
     
-    // Проверка: все ли заказы от одного клиента
     const clientIds = [...new Set(selectedData.map(o => o.client_id))];
     if (clientIds.length > 1) {
         return alert("Ошибка! Объединять можно только заказы от ОДНОГО клиента.");
     }
     
-    // Собираем все позиции
     let mergedItems = [];
     selectedData.forEach(o => {
         (o.order_items || []).forEach(item => {
@@ -990,7 +976,6 @@ function mergeSelectedOrders() {
         });
     });
 
-    // Настраиваем модалку под объединенный заказ
     document.getElementById('editOrderId').value = '';
     document.getElementById('orderModalTitle').textContent = 'Объединенный заказ';
     document.getElementById('ordNumber').value = getNextOrderNumber();
@@ -1002,8 +987,7 @@ function mergeSelectedOrders() {
     const client = state.clients.find(c => c.id === clientIds[0]);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = clientIds[0];
-    // Убрали автозаполнение комментария!
-
+    
     draftOrderItems = mergedItems;
     onClientSelectChange();
     renderDraftItems();
@@ -1190,7 +1174,6 @@ async function copyOrder(id) {
   const o = state.orders.find(x => x.id === id);
   if (!o) return;
   
-  // Настраиваем форму под КОПИЮ
   document.getElementById('editOrderId').value = '';
   document.getElementById('orderModalTitle').textContent = 'Копия заказа (Новый)';
   document.getElementById('ordNumber').value = getNextOrderNumber();
@@ -1205,7 +1188,6 @@ async function copyOrder(id) {
   
   document.getElementById('ordComment').value = o.comment || ''; 
 
-  // Копируем ВСЕ позиции, сбрасывая их ID, статусы и списанную бумагу
   draftOrderItems = (o.order_items || []).map(item => ({
       ...item, 
       id: undefined, 
@@ -1359,9 +1341,12 @@ async function saveOrder() {
   if (!orderNum) return alert('Введите номер заказа!');
   if (draftOrderItems.length === 0) return alert('Добавьте хотя бы одну позицию');
 
-  // Проверка на дубликат номера
-  const duplicate = state.orders.find(o => o.number === orderNum && o.id !== id);
-  if (duplicate) return alert(`Заказ с номером №${orderNum} уже существует! Введите другой номер.`);
+  const isEdit = Boolean(id);
+  const duplicate = state.orders.find(o => String(o.number).trim() === String(orderNum) && (!isEdit || String(o.id) !== String(id)));
+  
+  if (duplicate) {
+      return alert(`Ошибка: Заказ с номером №${orderNum} уже существует! Введите другой номер.`);
+  }
 
   for (let i = 0; i < draftOrderItems.length; i++) {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
@@ -1594,32 +1579,21 @@ async function recalculateOrderStatus(orderId) {
   const { data: items } = await db.from('order_items').select('*').eq('order_id', orderId);
   if (!items || items.length === 0) return;
 
-  const statuses = items.map(i => i.status);
+  const activeItems = items.filter(i => i.status !== 'stop');
+  
   let newOrderStatus = order.status;
 
-  if (statuses.includes('stop')) {
+  if (activeItems.length === 0) {
+      // Все позиции в стопе
       newOrderStatus = 'stop';
-  } 
-  else if (items.length === 1) {
-      newOrderStatus = items[0].status;
-  } 
-  else {
-      if (statuses.every(s => s === 'issued')) {
-          newOrderStatus = 'issued';
-      } else if (statuses.every(s => s === 'ready')) {
-          newOrderStatus = 'ready';
-      } else if (statuses.every(s => s === 'new')) {
-          newOrderStatus = 'new';
-      } else if (statuses.every(s => s === 'in_queue')) {
-          newOrderStatus = 'in_queue';
-      } else {
-          newOrderStatus = 'in_queue'; 
-      }
-  }
-
-  if (order.status === 'stop' && newOrderStatus !== 'stop') {
-      await loadAllData();
-      return;
+  } else {
+      // Есть активные позиции. Определяем статус по ним.
+      const statuses = activeItems.map(i => i.status);
+      if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
+      else if (statuses.every(s => s === 'ready')) newOrderStatus = 'ready';
+      else if (statuses.every(s => s === 'new')) newOrderStatus = 'new';
+      else if (statuses.every(s => s === 'in_queue')) newOrderStatus = 'in_queue';
+      else newOrderStatus = 'in_queue'; 
   }
 
   if (order.status !== newOrderStatus) {
@@ -1643,20 +1617,11 @@ async function toggleOrderStop(orderId, currentStatus) {
           await db.from('order_items').update({ status: item.prev_status || 'new', prev_status: null }).eq('id', item.id);
       }
       
-      const { data: updatedItems } = await db.from('order_items').select('*').eq('order_id', orderId);
-      const statuses = updatedItems.map(i => i.status);
-      let newOrderStatus = 'new';
-      
-      if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
-      else if (statuses.every(s => s === 'ready')) newOrderStatus = 'ready';
-      else if (statuses.every(s => s === 'new')) newOrderStatus = 'new';
-      else if (statuses.every(s => s === 'in_queue')) newOrderStatus = 'in_queue';
-      else newOrderStatus = 'in_queue';
-
-      await db.from('orders').update({ status: newOrderStatus, prev_status: null }).eq('id', orderId);
       await db.from('journal_logs').insert([{
           log_text: `Заказ №${order.number}: Снят общий СТОП`, author_name: state.user.name
       }]);
+      
+      await recalculateOrderStatus(orderId);
 
   } else {
       await db.from('orders').update({ status: 'stop', prev_status: currentStatus }).eq('id', orderId);
@@ -1669,8 +1634,8 @@ async function toggleOrderStop(orderId, currentStatus) {
       await db.from('journal_logs').insert([{
           log_text: `Заказ №${order.number}: Поставлен общий СТОП`, author_name: state.user.name
       }]);
+      await loadAllData();
   }
-  await loadAllData();
 }
 
 async function deleteOrder(id) {
