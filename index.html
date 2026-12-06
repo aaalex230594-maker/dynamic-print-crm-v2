@@ -189,6 +189,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
          <option value="Расходники">Расходники</option>
       </select>
       <button class="btn btn-primary" onclick="openItemModal()">+ Материал</button>
+      <button class="btn btn-success" onclick="downloadStockExcel()">📥 Excel</button>
     </div>
     <div id="stockList"></div>
   </section>
@@ -196,8 +197,25 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <section id="tab-analytics" class="hidden">
     <div class="filter-panel">
       <div class="filter-row">
-        <input type="date" id="anaDateFrom" onchange="renderAnalytics()" style="flex:1" title="Дата с" />
-        <input type="date" id="anaDateTo" onchange="renderAnalytics()" style="flex:1" title="Дата по" />
+        <div style="flex:1">
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Дата с (заведение)</label>
+          <div style="position:relative; display:flex; align-items:center;">
+            <input type="text" id="anaDateFrom" placeholder="ДД.ММ.ГГГГ" oninput="maskDate(this)" onchange="renderAnalytics()" style="padding:8px; padding-right:30px;" />
+            <span style="position:absolute; right:10px; cursor:pointer; font-size:16px;" onclick="document.getElementById('anaDateFromPicker').showPicker()">📅</span>
+            <input type="date" id="anaDateFromPicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncAnalyticsDate(this, 'anaDateFrom')" />
+          </div>
+        </div>
+        <div style="flex:1">
+          <label style="font-size:11px; color:var(--muted); margin-bottom:2px; display:block;">Дата по (заведение)</label>
+          <div style="position:relative; display:flex; align-items:center;">
+            <input type="text" id="anaDateTo" placeholder="ДД.ММ.ГГГГ" oninput="maskDate(this)" onchange="renderAnalytics()" style="padding:8px; padding-right:30px;" />
+            <span style="position:absolute; right:10px; cursor:pointer; font-size:16px;" onclick="document.getElementById('anaDateToPicker').showPicker()">📅</span>
+            <input type="date" id="anaDateToPicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncAnalyticsDate(this, 'anaDateTo')" />
+          </div>
+        </div>
+      </div>
+      <div class="filter-row">
+        <button class="btn btn-success" style="flex:1" onclick="downloadAnalyticsExcel()">📥 Выгрузить в Excel</button>
       </div>
     </div>
     <div id="analyticsContent"></div>
@@ -348,7 +366,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   </div>
 </div></div>
 
-<!-- Модалка Экспорта Excel -->
+<!-- Модалка Экспорта Excel (Заказы) -->
 <div class="modal-backdrop" id="excelModal"><div class="modal" style="max-width: 400px;">
   <h3 style="margin-top:0">Выгрузка в Excel</h3>
   <div class="form-group">
@@ -361,8 +379,22 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   </div>
   <div id="excelDates" class="hidden">
     <div class="row-2">
-      <div class="form-group"><label>С (дата)</label><input type="date" id="excelDateFrom" /></div>
-      <div class="form-group"><label>По (дата)</label><input type="date" id="excelDateTo" /></div>
+      <div class="form-group">
+        <label>С (дата)</label>
+        <div style="position:relative; display:flex; align-items:center;">
+          <input type="text" id="excelDateFrom" placeholder="ДД.ММ.ГГГГ" oninput="maskDate(this)" style="padding:8px; padding-right:30px;" />
+          <span style="position:absolute; right:10px; cursor:pointer; font-size:16px;" onclick="document.getElementById('excelDateFromPicker').showPicker()">📅</span>
+          <input type="date" id="excelDateFromPicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncExcelDate(this, 'excelDateFrom')" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>По (дата)</label>
+        <div style="position:relative; display:flex; align-items:center;">
+          <input type="text" id="excelDateTo" placeholder="ДД.ММ.ГГГГ" oninput="maskDate(this)" style="padding:8px; padding-right:30px;" />
+          <span style="position:absolute; right:10px; cursor:pointer; font-size:16px;" onclick="document.getElementById('excelDateToPicker').showPicker()">📅</span>
+          <input type="date" id="excelDateToPicker" style="position:absolute; left:0; width:1px; height:1px; opacity:0; border:none;" onchange="syncExcelDate(this, 'excelDateTo')" />
+        </div>
+      </div>
     </div>
   </div>
   <div class="toolbar" style="margin-bottom:0">
@@ -433,6 +465,25 @@ function syncFilterDate(picker, textId) {
     document.getElementById(textId).value = `${parts[2]}.${parts[1]}.${parts[0]}`;
   }
   renderOrders();
+}
+
+function syncAnalyticsDate(picker, textId) {
+  if (!picker.value) {
+    document.getElementById(textId).value = '';
+  } else {
+    const parts = picker.value.split('-');
+    document.getElementById(textId).value = `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+  renderAnalytics();
+}
+
+function syncExcelDate(picker, textId) {
+  if (!picker.value) {
+    document.getElementById(textId).value = '';
+  } else {
+    const parts = picker.value.split('-');
+    document.getElementById(textId).value = `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -584,7 +635,6 @@ function renderStockLogs() {
     let typeStr = log.order_number === 'Инвентаризация' ? `<span style="color:var(--primary)">Инвентаризация</span>` : `по заказу №${log.order_number}`;
     let qtyStr = log.qty > 0 ? `<span style="color:var(--success)">+${log.qty}</span>` : `<span style="color:var(--danger)">${log.qty}</span>`;
     
-    // Для списаний при печати qty приходит положительным, но мы знаем что это расход
     if (log.order_number !== 'Инвентаризация') {
         qtyStr = `<span style="color:var(--danger)">-${log.qty}</span>`;
     }
@@ -817,9 +867,21 @@ function renderOrders() {
 }
 
 function renderAnalytics() {
-  const dateFrom = document.getElementById('anaDateFrom').value;
-  const dateTo = document.getElementById('anaDateTo').value;
+  const dateFromRaw = document.getElementById('anaDateFrom').value.trim();
+  const dateToRaw = document.getElementById('anaDateTo').value.trim();
   
+  let dateFrom = null;
+  if (dateFromRaw && dateFromRaw.includes('.')) {
+    const parts = dateFromRaw.split('.');
+    if (parts.length === 3) dateFrom = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+  }
+  
+  let dateTo = null;
+  if (dateToRaw && dateToRaw.includes('.')) {
+    const parts = dateToRaw.split('.');
+    if (parts.length === 3) dateTo = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+  }
+
   const filteredOrders = state.orders.filter(o => {
     if (!o.created_at) return false;
     const d = new Date(o.created_at).toLocaleDateString('en-CA'); 
@@ -1122,7 +1184,6 @@ async function saveOrder() {
     if (id) { 
       const oldOrder = state.orders.find(o => o.id === id);
       
-      // Детальное сравнение
       if (oldOrder.number !== orderData.number) logDetails.push(`Номер заказа: "${oldOrder.number}" → "${orderData.number}"`);
       if ((oldOrder.due_date || '') !== (orderData.due_date || '')) logDetails.push(`Дата сдачи: "${oldOrder.due_date || 'пусто'}" → "${orderData.due_date || 'пусто'}"`);
       
@@ -1413,7 +1474,7 @@ async function deleteOrder(id) {
   }
 }
 
-// --- ЭКСПОРТ В EXCEL ---
+// --- ЭКСПОРТ В EXCEL (Заказы) ---
 function openExcelModal() {
     document.getElementById('excelModal').classList.add('open');
     toggleExcelDates();
@@ -1433,8 +1494,20 @@ function downloadExcel() {
   if (!state.orders.length) return alert('Нет заказов для выгрузки');
   
   const type = document.getElementById('excelType').value;
-  const dateFrom = document.getElementById('excelDateFrom').value;
-  const dateTo = document.getElementById('excelDateTo').value;
+  const dateFromRaw = document.getElementById('excelDateFrom').value.trim();
+  const dateToRaw = document.getElementById('excelDateTo').value.trim();
+
+  let dateFrom = null;
+  if (dateFromRaw && dateFromRaw.includes('.')) {
+    const parts = dateFromRaw.split('.');
+    if (parts.length === 3) dateFrom = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+  }
+  
+  let dateTo = null;
+  if (dateToRaw && dateToRaw.includes('.')) {
+    const parts = dateToRaw.split('.');
+    if (parts.length === 3) dateTo = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+  }
 
   let filtered = state.orders;
 
@@ -1482,6 +1555,108 @@ function downloadExcel() {
   link.click();
   document.body.removeChild(link);
   closeModal('excelModal');
+}
+
+// --- ЭКСПОРТ В EXCEL (Склад) ---
+function downloadStockExcel() {
+    if (!state.materials.length) return alert('Склад пуст');
+    let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
+    csvContent += "Название;Категория;Остаток;Мин. остаток;Статус\n";
+    
+    state.materials.forEach(m => {
+        const status = Number(m.qty) <= Number(m.min_qty) ? 'МАЛО' : 'ОК';
+        const row = [
+            `"${m.name}"`,
+            `"${m.category || 'Бумага и картон'}"`,
+            m.qty,
+            m.min_qty,
+            status
+        ].join(";");
+        csvContent += row + "\n";
+    });
+    
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `stock_export_${new Date().toLocaleDateString('en-CA')}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+// --- ЭКСПОРТ В EXCEL (Аналитика) ---
+function downloadAnalyticsExcel() {
+    if (!state.orders.length) return alert('Нет данных для выгрузки');
+    
+    const dateFromRaw = document.getElementById('anaDateFrom').value.trim();
+    const dateToRaw = document.getElementById('anaDateTo').value.trim();
+    
+    let dateFrom = null;
+    if (dateFromRaw && dateFromRaw.includes('.')) {
+      const parts = dateFromRaw.split('.');
+      if (parts.length === 3) dateFrom = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+    }
+    
+    let dateTo = null;
+    if (dateToRaw && dateToRaw.includes('.')) {
+      const parts = dateToRaw.split('.');
+      if (parts.length === 3) dateTo = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+    }
+
+    const filteredOrders = state.orders.filter(o => {
+      if (!o.created_at) return false;
+      const d = new Date(o.created_at).toLocaleDateString('en-CA'); 
+      if (dateFrom && d < dateFrom) return false;
+      if (dateTo && d > dateTo) return false;
+      return true;
+    });
+
+    let totalOrders = filteredOrders.length;
+    let totalRevenue = 0; 
+    let totalDebt = 0;    
+    let totalTurnover = 0; 
+    const managerStats = {}; 
+
+    filteredOrders.forEach(o => {
+      const items = o.order_items || [];
+      const sum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
+      totalTurnover += sum;
+      
+      if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0 };
+      managerStats[o.manager].turnover += sum;
+
+      if (o.is_paid) {
+        totalRevenue += sum;
+        managerStats[o.manager].revenue += sum;
+      } else {
+        totalDebt += sum;
+      }
+    });
+
+    let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
+    csvContent += "СВОДКА ПО АНАЛИТИКЕ\n";
+    csvContent += "Период;" + (dateFromRaw || 'все время') + " - " + (dateToRaw || 'все время') + "\n\n";
+    csvContent += "Показатель;Значение\n";
+    csvContent += "Всего заказов;" + totalOrders + "\n";
+    csvContent += "Оплачено (Выручка);" + totalRevenue + "\n";
+    csvContent += "Не оплачено (Долги);" + totalDebt + "\n";
+    csvContent += "Общий оборот;" + totalTurnover + "\n\n";
+    
+    csvContent += "РАЗБИВКА ПО МЕНЕДЖЕРАМ\n";
+    csvContent += "Менеджер;Оплачено (Выручка);Общий оборот\n";
+    
+    const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].revenue - a[1].revenue);
+    sortedManagers.forEach(([mgr, stats]) => {
+        csvContent += `"${mgr}";${stats.revenue};${stats.turnover}\n`;
+    });
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `analytics_export_${new Date().toLocaleDateString('en-CA')}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
 }
 
 async function copyOrder(id) {
