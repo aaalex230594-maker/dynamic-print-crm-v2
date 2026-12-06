@@ -10,9 +10,27 @@
 [data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--primary:#3b82f6;--primary-dark:#1e3a8a;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b;--border:#334155;--input-bg:#0f172a;--shadow:0 1px 3px rgba(0,0,0,.3);--nav-active-bg:rgba(59,130,246,.15)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);padding-bottom:84px;transition:background .3s,color .3s; word-break: break-word; overflow-wrap: anywhere;}
-#appLoading{position:fixed;inset:0;background:var(--bg);z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.spinner{width:40px;height:40px;border:4px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:spin 1s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Стили для загрузочного экрана (Сплэш) */
+#appLoading {
+  position: fixed; inset: 0; background: #1c202b; z-index: 99999; 
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity 0.4s ease;
+}
+.cmyk-loader { display: flex; gap: 12px; margin-bottom: 24px; }
+.cmyk-dot { width: 16px; height: 16px; border-radius: 50%; }
+.dot-1 { background: #00AEEF; animation: cmyk-wave 1.2s infinite ease-in-out; }
+.dot-2 { background: #EC008C; animation: cmyk-wave 1.2s infinite ease-in-out 0.15s; }
+.dot-3 { background: #FFF200; animation: cmyk-wave 1.2s infinite ease-in-out 0.3s; }
+.dot-4 { background: #231F20; animation: cmyk-wave 1.2s infinite ease-in-out 0.45s; }
+@keyframes cmyk-wave {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+.splash-logo { font-size: 28px; font-weight: 900; letter-spacing: 1px; color: #fff; font-family: Arial, sans-serif; }
+.splash-logo span { color: #e53935; } /* Красный цвет для PRINT */
+.splash-sub { font-size: 12px; color: #7b8a9e; letter-spacing: 3px; margin-top: 12px; text-transform: uppercase; font-weight: 600; }
+
 #loginScreen{position:fixed;inset:0;background:linear-gradient(135deg,var(--primary-dark),var(--primary));z-index:10000;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px}
 .login-box{background:var(--card);padding:30px 20px;border-radius:16px;width:100%;max-width:360px;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.2)}
 .login-box h2{margin-top:0;color:var(--text);font-size:22px}
@@ -93,7 +111,19 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 </head>
 <body>
 
-<div id="appLoading"><div class="spinner"></div></div>
+<!-- НОВЫЙ ЭКРАН ЗАГРУЗКИ -->
+<div id="appLoading">
+  <div class="cmyk-loader">
+    <div class="cmyk-dot dot-1"></div>
+    <div class="cmyk-dot dot-2"></div>
+    <div class="cmyk-dot dot-3"></div>
+    <div class="cmyk-dot dot-4"></div>
+  </div>
+  <div class="splash-logo">
+    DYNAMIC<span>PRINT</span>
+  </div>
+  <div class="splash-sub">Система управления</div>
+</div>
 
 <div id="loginScreen">
   <div class="login-box">
@@ -510,6 +540,21 @@ function getNextOrderNumber() {
   return max + 1;
 }
 
+// Переменные для задержки загрузки
+let appStartTime = Date.now();
+const MIN_LOAD_TIME = 2500; // 2.5 секунды
+
+function hideSplashScreen() {
+  const elapsed = Date.now() - appStartTime;
+  const remaining = Math.max(0, MIN_LOAD_TIME - elapsed);
+  
+  setTimeout(() => {
+    const splash = document.getElementById('appLoading');
+    splash.style.opacity = '0';
+    setTimeout(() => { splash.style.display = 'none'; }, 400); // Ждем окончания анимации прозрачности
+  }, remaining);
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   try {
     const { data: staff } = await db.from('staff').select('name, email');
@@ -522,12 +567,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (session) { 
       await handleLoginSuccess(session.user.email); 
     } else { 
-      document.getElementById('appLoading').style.display = 'none';
+      hideSplashScreen();
       document.getElementById('loginScreen').style.display = 'flex'; 
     }
   } catch (err) {
     alert('Ошибка подключения к базе: ' + err.message);
-    document.getElementById('appLoading').style.display = 'none';
+    hideSplashScreen();
   }
 });
 
@@ -555,7 +600,7 @@ async function handleLoginSuccess(email) {
   }
   state.user = staffData;
   
-  document.getElementById('appLoading').style.display = 'none';
+  hideSplashScreen();
   document.getElementById('loginScreen').style.display = 'none';
   
   document.getElementById('mainHeader').classList.remove('hidden');
