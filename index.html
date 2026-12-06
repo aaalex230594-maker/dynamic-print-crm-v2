@@ -1779,7 +1779,22 @@ function applyTemplate(id) { const t = state.templates.find(x => x.id === id); c
 
 function renderSettingsStaff() {
   const el = document.getElementById('staffList');
-  el.innerHTML = state.staffList.map(s => `<div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px"><div><strong>${s.name}</strong> (${s.email})</div><span class="badge">${s.role}</span></div>`).join('');
+  const isBoss = ['admin', 'boss'].includes(state.user.role);
+  
+  el.innerHTML = state.staffList.map(s => {
+    const isSelf = s.email === state.user.email;
+    const deleteBtn = (isBoss && !isSelf) 
+      ? `<button class="btn btn-sm btn-outline" style="color:var(--danger); border-color:var(--danger); padding:2px 8px; min-height:24px; margin-left:10px;" onclick="deleteStaff('${s.id}', '${s.name}')">Удалить</button>` 
+      : '';
+      
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px">
+      <div><strong>${s.name}</strong> (${s.email})</div>
+      <div style="display:flex; align-items:center;">
+        <span class="badge">${s.role}</span>
+        ${deleteBtn}
+      </div>
+    </div>`;
+  }).join('');
 }
 
 async function addStaff() {
@@ -1793,7 +1808,6 @@ async function addStaff() {
   const exists = state.staffList.find(s => s.email === email);
   if (exists) return alert('Сотрудник с таким email уже есть в базе');
 
-  // Вызываем RPC-функцию, которая создаст пользователя в auth.users и public.staff
   const { error } = await db.rpc('create_employee', {
     p_email: email,
     p_password: password,
@@ -1808,6 +1822,21 @@ async function addStaff() {
     document.getElementById('newStaffName').value = '';
     document.getElementById('newStaffEmail').value = '';
     document.getElementById('newStaffPassword').value = '';
+    await loadAllData();
+  }
+}
+
+async function deleteStaff(id, name) {
+  if (!confirm(`Вы уверены, что хотите удалить сотрудника "${name}"?\nОн больше не сможет войти в систему.`)) return;
+  
+  const { error } = await db.rpc('delete_employee', { p_user_id: id });
+  if (error) {
+    alert('Ошибка удаления: ' + error.message);
+  } else {
+    await db.from('journal_logs').insert([{
+      log_text: `Удален сотрудник: ${name}`,
+      author_name: state.user.name
+    }]);
     await loadAllData();
   }
 }
