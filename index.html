@@ -1963,10 +1963,8 @@ async function saveOrder() {
     
     closeModal('orderModal'); 
     
-    // ИСПРАВЛЕНИЕ: Убираем прыжок наверх при сохранении
-    const scrollY = window.scrollY;
-    await loadAllData(true);
-    window.scrollTo(0, scrollY);
+    // Вот здесь мы вызываем пересчет статуса после сохранения формы!
+    await recalculateOrderStatus(orderId);
     
   } catch (err) {
     alert(err.message || 'Ошибка при сохранении');
@@ -2093,7 +2091,6 @@ async function recalculateOrderStatus(orderId) {
       }]);
   }
   
-  // ИСПРАВЛЕНИЕ: Сохраняем скролл и грузим без моргания
   const scrollY = window.scrollY;
   await loadAllData(true);
   window.scrollTo(0, scrollY);
