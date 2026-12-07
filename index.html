@@ -29,7 +29,7 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
   50% { transform: translateY(-12px); }
 }
 .splash-logo { font-size: 28px; font-weight: 900; letter-spacing: 1px; color: #fff; font-family: Arial, sans-serif; }
-.splash-logo span { color: #e53935; } /* Красный цвет для PRINT */
+.splash-logo span { color: #e53935; }
 .splash-sub { font-size: 12px; color: #7b8a9e; letter-spacing: 3px; margin-top: 12px; text-transform: uppercase; font-weight: 600; }
 
 #loginScreen{position:fixed;inset:0;background:linear-gradient(135deg,var(--primary-dark),var(--primary));z-index:10000;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px}
@@ -287,9 +287,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       </div>
     </div>
     
-    <div id="analyticsContent">
-        <!-- Сюда будут рендериться графики и цифры -->
-    </div>
+    <div id="analyticsContent"></div>
   </section>
 
   <section id="tab-history" class="hidden">
@@ -783,9 +781,9 @@ async function handleLoginSuccess(email) {
   document.getElementById('btnAddOrder').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnSaveTemplate').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnTemplates').style.display = isManager ? 'flex' : 'none';
-  document.getElementById('btnClients').style.display = isManager ? 'flex' : 'none'; // Скрываем клиентов от производства
+  document.getElementById('btnClients').style.display = isManager ? 'flex' : 'none'; 
   
-  document.getElementById('nav-calc').classList.toggle('hidden', !isManager); // Калькулятор только менеджерам
+  document.getElementById('nav-calc').classList.toggle('hidden', !isManager); 
   
   document.getElementById('nav-history').classList.remove('hidden');
   document.getElementById('nav-settings').classList.toggle('hidden', !isBoss);
@@ -804,7 +802,7 @@ async function handleLoginSuccess(email) {
 
 async function logout() { await db.auth.signOut(); location.reload(); }
 
-async function loadAllData() {
+async function loadAllData(silent = false) {
   try {
     const [resMaterials, resClients, resStaff] = await Promise.all([
       db.from('materials').select('*').order('category').order('name'),
@@ -818,7 +816,9 @@ async function loadAllData() {
     
     renderStock(); renderSettingsStaff(); renderClientsList(); 
 
-    document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>';
+    if (!silent) {
+      document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>';
+    }
     
     const [resOrders, resTemplates, resHistory, resStockLogs, resServices] = await Promise.all([
       db.from('orders').select('*, clients(name, phone), order_items(*)').order('created_at', { ascending: false }),
@@ -1523,26 +1523,14 @@ function renderAnalytics() {
     data: {
       labels: mgrLabels,
       datasets: [
-        {
-          label: 'Оплачено',
-          data: mgrRevenue,
-          backgroundColor: '#22c55e',
-          borderRadius: 4
-        },
-        {
-          label: 'Долги',
-          data: mgrDebt,
-          backgroundColor: '#ef4444',
-          borderRadius: 4
-        }
+        { label: 'Оплачено', data: mgrRevenue, backgroundColor: '#22c55e', borderRadius: 4 },
+        { label: 'Долги', data: mgrDebt, backgroundColor: '#ef4444', borderRadius: 4 }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: {
-        legend: { labels: { color: textColor } }
-      },
+      plugins: { legend: { labels: { color: textColor } } },
       scales: {
         x: { ticks: { color: textColor }, grid: { display: false } },
         y: { ticks: { color: textColor }, grid: { color: gridColor } }
@@ -1554,10 +1542,7 @@ function renderAnalytics() {
   const stLabels = [];
   const stData = [];
   const stColors = [];
-  const colorMap = {
-    new: '#f59e0b', in_queue: '#6366f1', in_work: '#3b82f6', 
-    post: '#f97316', ready: '#22c55e', issued: '#94a3b8', stop: '#ef4444'
-  };
+  const colorMap = { new: '#f59e0b', in_queue: '#6366f1', in_work: '#3b82f6', post: '#f97316', ready: '#22c55e', issued: '#94a3b8', stop: '#ef4444' };
 
   Object.entries(statusCounts).forEach(([k, v]) => {
     if (v > 0) {
@@ -1569,20 +1554,11 @@ function renderAnalytics() {
 
   chartStatusesInstance = new Chart(ctxStatuses, {
     type: 'doughnut',
-    data: {
-      labels: stLabels,
-      datasets: [{
-        data: stData,
-        backgroundColor: stColors,
-        borderWidth: 0
-      }]
-    },
+    data: { labels: stLabels, datasets: [{ data: stData, backgroundColor: stColors, borderWidth: 0 }] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: {
-        legend: { position: 'right', labels: { color: textColor } }
-      }
+      plugins: { legend: { position: 'right', labels: { color: textColor } } }
     }
   });
 }
@@ -1661,12 +1637,7 @@ async function copyOrder(id) {
   document.getElementById('ordComment').value = o.comment || ''; 
 
   draftOrderItems = (o.order_items || []).map(item => ({
-      ...item, 
-      id: undefined, 
-      seq: undefined, 
-      status: 'new', 
-      paper_deducted: false, 
-      is_delivered: false
+      ...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false
   }));
 
   onClientSelectChange();
@@ -1831,7 +1802,6 @@ async function saveOrder() {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
   }
 
-  // ВАЛИДАЦИЯ ОСТАТКОВ ПЕРЕД СОХРАНЕНИЕМ
   for (let i = 0; i < draftOrderItems.length; i++) {
     const item = draftOrderItems[i];
     if (item.material_id && Number(item.spent_sheets) > 0) {
@@ -1847,7 +1817,6 @@ async function saveOrder() {
                     }
                 }
             }
-            
             if (availableQty < Number(item.spent_sheets)) {
                 return alert(`Ошибка: Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0, чтобы не списывать.`);
             }
@@ -1993,7 +1962,11 @@ async function saveOrder() {
     }
     
     closeModal('orderModal'); 
-    await recalculateOrderStatus(orderId);
+    
+    // ИСПРАВЛЕНИЕ: Убираем прыжок наверх при сохранении
+    const scrollY = window.scrollY;
+    await loadAllData(true);
+    window.scrollTo(0, scrollY);
     
   } catch (err) {
     alert(err.message || 'Ошибка при сохранении');
@@ -2035,9 +2008,6 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   const item = order.order_items.find(i => i.id === itemId);
   if (!item) return;
 
-  // Сохраняем позицию скролла
-  const scrollY = window.scrollY;
-
   let updateData = { status: newStatus };
 
   if (newStatus === 'in_work' && item.status !== 'in_work' && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
@@ -2065,15 +2035,12 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   }]);
 
   await recalculateOrderStatus(orderId);
-  window.scrollTo(0, scrollY);
 }
 
 async function toggleDelivered(itemId, orderId, currentStatus) {
-  const scrollY = window.scrollY;
   const newStatus = !currentStatus;
   await db.from('order_items').update({ is_delivered: newStatus }).eq('id', itemId);
   await recalculateOrderStatus(orderId);
-  window.scrollTo(0, scrollY);
 }
 
 async function toggleItemStop(itemId, orderId) {
@@ -2081,8 +2048,6 @@ async function toggleItemStop(itemId, orderId) {
   if (!order) return;
   const item = order.order_items.find(i => i.id === itemId);
   if (!item) return;
-
-  const scrollY = window.scrollY;
 
   if (item.status === 'stop') {
       await db.from('order_items').update({ status: item.prev_status || 'new', prev_status: null }).eq('id', itemId);
@@ -2097,7 +2062,6 @@ async function toggleItemStop(itemId, orderId) {
   }
   
   await recalculateOrderStatus(orderId);
-  window.scrollTo(0, scrollY);
 }
 
 async function recalculateOrderStatus(orderId) {
@@ -2129,14 +2093,15 @@ async function recalculateOrderStatus(orderId) {
       }]);
   }
   
-  await loadAllData();
+  // ИСПРАВЛЕНИЕ: Сохраняем скролл и грузим без моргания
+  const scrollY = window.scrollY;
+  await loadAllData(true);
+  window.scrollTo(0, scrollY);
 }
 
 async function toggleOrderStop(orderId, currentStatus) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
-
-  const scrollY = window.scrollY;
 
   if (currentStatus === 'stop') {
       const stoppedItems = order.order_items.filter(i => i.status === 'stop');
@@ -2162,9 +2127,8 @@ async function toggleOrderStop(orderId, currentStatus) {
       await db.from('journal_logs').insert([{
           log_text: `Заказ №${order.number}: Поставлен общий СТОП`, author_name: state.user.name
       }]);
-      await loadAllData();
+      await loadAllData(true);
   }
-  window.scrollTo(0, scrollY);
 }
 
 async function deleteOrder(id) {
