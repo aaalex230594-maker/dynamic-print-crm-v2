@@ -9,6 +9,7 @@
 <style>
 :root{--bg:#f3f4f6;--card:#fff;--text:#111827;--muted:#6b7280;--primary:#1d4ed8;--primary-dark:#1e3a8a;--danger:#dc2626;--success:#15803d;--warning:#d97706;--border:#e5e7eb;--radius:14px;--input-bg:#fff;--shadow:0 1px 3px rgba(0,0,0,.04);--nav-active-bg:#eff6ff}
 [data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--primary:#3b82f6;--primary-dark:#1e3a8a;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b;--border:#334155;--input-bg:#0f172a;--shadow:0 1px 3px rgba(0,0,0,.3);--nav-active-bg:rgba(59,130,246,.15)}
+[data-theme="dynamo"]{--bg:#002e6d;--card:#ffffff;--text:#002e6d;--muted:#6b7280;--primary:#0047ab;--primary-dark:#001f4d;--danger:#dc2626;--success:#15803d;--warning:#d97706;--border:#cbd5e1;--input-bg:#fff;--shadow:0 1px 3px rgba(0,0,0,.1);--nav-active-bg:#e0f2fe}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);padding-bottom:84px;transition:background .3s,color .3s; word-break: break-word; overflow-wrap: anywhere;}
 
@@ -82,7 +83,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .st-new{background:#fef3c7;color:#92400e}.st-queue{background:#e0e7ff;color:#4338ca}.st-inwork{background:#dbeafe;color:#1e40af}.st-post{background:#ffedd5;color:#9a3412}.st-ready{background:#dcfce7;color:#166534}.st-issued{background:#f3f4f6;color:#374151;border:1px solid #d1d5db}.st-stop{background:#fee2e2;color:#991b1b}
 [data-theme="dark"] .st-new{background:#4a3410;color:#fcd34d}[data-theme="dark"] .st-queue{background:#312e81;color:#a5b4fc}[data-theme="dark"] .st-inwork{background:#1e3a8a;color:#93c5fd}[data-theme="dark"] .st-post{background:#7c2d12;color:#fdba74}[data-theme="dark"] .st-ready{background:#064e3b;color:#86efac}[data-theme="dark"] .st-issued{background:#334155;color:#cbd5e1;border-color:#475569}[data-theme="dark"] .st-stop{background:#7f1d1d;color:#fca5a5}
 
-.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);grid-template-columns:repeat(5,1fr);z-index:20}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);grid-template-columns:repeat(6,1fr);z-index:20}
 @media (min-width: 1024px) {
     .bottom-nav { max-width: 1100px; margin: 0 auto; border-radius: 14px 14px 0 0; border: 1px solid var(--border); border-bottom: none; }
 }
@@ -108,6 +109,10 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 #bulkActionsBar { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:var(--card); border:2px solid var(--primary); padding:12px 16px; border-radius:12px; display:flex; align-items:center; gap:12px; z-index:50; box-shadow:0 8px 24px rgba(0,0,0,0.5); width:90%; max-width:600px; justify-content:space-between; animation: slideUp 0.3s ease; }
 @keyframes slideUp { from { bottom: 40px; opacity: 0; } to { bottom: 80px; opacity: 1; } }
+
+.calc-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.calc-row input[type="number"] { width: 80px; }
+.calc-row .btn { padding: 4px 8px; min-height: 32px; }
 </style>
 </head>
 <body>
@@ -143,7 +148,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       <h1>Dynamic Print · CRM</h1>
     </div>
     <div class="header-actions">
-      <button class="theme-btn" id="themeToggleBtn" onclick="toggleTheme()">🌙</button>
+      <button class="theme-btn" id="themeToggleBtn" onclick="cycleTheme()">🌙</button>
       <button class="logout-btn" onclick="logout()">Выйти</button>
     </div>
   </div>
@@ -209,7 +214,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       </div>
 
       <div class="filter-row">
-        <button class="btn btn-outline btn-sm" style="flex:1" onclick="openClientsModal()">👥 Клиенты</button>
+        <button class="btn btn-outline btn-sm" style="flex:1" onclick="openClientsModal()" id="btnClients">👥 Клиенты</button>
         <button class="btn btn-outline btn-sm" id="btnTemplates" style="flex:1" onclick="openTemplatesModal()">📋 Шаблоны</button>
       </div>
     </div>
@@ -232,6 +237,22 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       <button class="btn btn-success" onclick="downloadStockExcel()">📥 Excel</button>
     </div>
     <div id="stockList"></div>
+  </section>
+
+  <section id="tab-calc" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0">Калькулятор заказов</h3>
+      <p style="font-size:12px;color:var(--muted)">Выберите услуги и укажите количество, чтобы посчитать стоимость.</p>
+      
+      <div id="calcItems" style="margin-bottom:16px;"></div>
+      <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addCalcItem()">+ Добавить услугу</button>
+
+      <div class="stock-box" style="margin-bottom:16px; background:var(--bg); padding:12px; border-radius:10px; display:flex; justify-content:space-between; font-weight:bold; font-size:18px;">
+        <span>Итого:</span> <span id="calcTotalSum">0 ₽</span>
+      </div>
+      
+      <button class="btn btn-success" style="width:100%" onclick="copyCalcResult()">Скопировать сумму</button>
+    </div>
   </section>
 
   <section id="tab-analytics" class="hidden">
@@ -304,6 +325,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 <nav class="bottom-nav hidden" id="mainNav" style="display:grid">
   <button class="nav-btn active" id="nav-orders" onclick="switchTab('orders')">📄 Заказы</button>
   <button class="nav-btn" id="nav-stock" onclick="switchTab('stock')">📦 Склад</button>
+  <button class="nav-btn hidden" id="nav-calc" onclick="switchTab('calc')">🧮 Калькулятор</button>
   <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">📊 Аналитика</button>
   <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 Журнал</button>
   <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
@@ -513,9 +535,10 @@ const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
 
-let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [] };
+let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [] };
 let draftOrderItems = [];
 let selectedOrders = [];
+let calcItems = [];
 
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
@@ -525,14 +548,23 @@ const stTranslate = { new:'Согласование', in_queue:'В работу'
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
   document.documentElement.setAttribute('data-theme', saved);
-  document.getElementById('themeToggleBtn').textContent = saved === 'dark' ? '☀️' : '🌙';
+  updateThemeBtn(saved);
 }
-function toggleTheme() {
+function updateThemeBtn(theme) {
+  const btn = document.getElementById('themeToggleBtn');
+  if(theme === 'dark') btn.textContent = '🌙';
+  else if(theme === 'light') btn.textContent = '☀️';
+  else btn.textContent = '🔵'; // Динамо
+}
+function cycleTheme() {
   const cur = document.documentElement.getAttribute('data-theme');
-  const next = cur === 'dark' ? 'light' : 'dark';
+  let next = 'dark';
+  if (cur === 'dark') next = 'light';
+  else if (cur === 'light') next = 'dynamo';
+  
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem(THEME_KEY, next);
-  document.getElementById('themeToggleBtn').textContent = next === 'dark' ? '☀️' : '🌙';
+  updateThemeBtn(next);
 }
 initTheme();
 
@@ -678,6 +710,9 @@ async function handleLoginSuccess(email) {
   document.getElementById('btnAddOrder').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnSaveTemplate').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnTemplates').style.display = isManager ? 'flex' : 'none';
+  document.getElementById('btnClients').style.display = isManager ? 'flex' : 'none'; // Скрываем клиентов от производства
+  
+  document.getElementById('nav-calc').classList.toggle('hidden', !isManager); // Калькулятор только менеджерам
   
   document.getElementById('nav-history').classList.remove('hidden');
   document.getElementById('nav-settings').classList.toggle('hidden', !isBoss);
@@ -698,7 +733,6 @@ async function logout() { await db.auth.signOut(); location.reload(); }
 
 async function loadAllData() {
   try {
-    // 1. Загружаем легкие данные (склад, клиенты, сотрудники) - быстро
     const [resMaterials, resClients, resStaff] = await Promise.all([
       db.from('materials').select('*').order('category').order('name'),
       db.from('clients').select('*').order('name'),
@@ -711,33 +745,34 @@ async function loadAllData() {
     
     renderStock(); renderSettingsStaff(); renderClientsList(); 
 
-    // 2. Загружаем тяжелые данные (заказы, логи) - чуть дольше
     document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>';
     
-    const [resOrders, resTemplates, resHistory, resStockLogs] = await Promise.all([
+    const [resOrders, resTemplates, resHistory, resStockLogs, resServices] = await Promise.all([
       db.from('orders').select('*, clients(name, phone), order_items(*)').order('created_at', { ascending: false }),
       db.from('order_templates').select('*').order('name'),
       db.from('journal_logs').select('*').order('created_at', { ascending: false }).limit(100),
-      db.from('stock_logs').select('*').order('created_at', { ascending: false }).limit(100)
+      db.from('stock_logs').select('*').order('created_at', { ascending: false }).limit(100),
+      db.from('services').select('*').order('name')
     ]);
 
     state.orders = resOrders.data || [];
     state.templates = resTemplates.data || [];
     state.history = resHistory.data || [];
     state.stockLogs = resStockLogs.data || [];
+    state.services = resServices.data || [];
 
     document.getElementById('headerSummary').textContent = `Заказов: ${state.orders.length} · Склад: ${state.materials.length}`;
     const managers = [...new Set(state.orders.map(o => o.manager))];
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
 
-    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs();
+    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc();
   } catch (err) {
     alert('Ошибка загрузки данных: ' + err.message);
   }
 }
 
 function switchTab(tab) {
-  ['orders', 'stock', 'history', 'settings', 'analytics'].forEach(t => {
+  ['orders', 'stock', 'history', 'settings', 'analytics', 'calc'].forEach(t => {
     document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
     document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
   });
@@ -748,12 +783,104 @@ function switchTab(tab) {
           if(chartStatusesInstance) chartStatusesInstance.resize();
       }, 100);
   }
+  if (tab === 'calc') renderCalc();
   if (tab === 'history') {
     const isBoss = ['admin', 'boss'].includes(state.user.role);
     if (isBoss) switchJournalTab('orders');
     else switchJournalTab('stock');
   }
 }
+
+/* --- ЛОГИКА КАЛЬКУЛЯТОРА --- */
+function renderCalc() {
+  const container = document.getElementById('calcItems');
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  
+  if (!container) return; // Если вкладки нет на странице
+
+  if (!state.services.length) {
+    container.innerHTML = '<div class="empty">Справочник услуг пуст. Добавьте первую услугу.</div>';
+  } else {
+    if (calcItems.length === 0) {
+      container.innerHTML = '<div class="empty">Добавьте услуги для расчета</div>';
+    } else {
+      container.innerHTML = calcItems.map((item, idx) => `
+        <div class="calc-row">
+          <select onchange="updateCalcItem(${idx}, 'service_id', this.value)" style="flex:1;">
+            <option value="">-- Выберите услугу --</option>
+            ${state.services.map(s => `<option value="${s.id}" ${s.id===item.service_id?'selected':''}>${s.name} (${s.price} ₽/${s.unit})</option>`).join('')}
+          </select>
+          <input type="number" value="${item.qty}" oninput="updateCalcItem(${idx}, 'qty', this.value)" placeholder="Кол-во" style="width:80px;" />
+          <div style="width:80px; text-align:right; font-weight:bold;" id="calc-sum-${idx}">${(item.qty * (state.services.find(s => s.id === item.service_id)?.price || 0)).toLocaleString('ru-RU')} ₽</div>
+          <button class="btn btn-sm btn-outline" style="color:var(--danger);" onclick="removeCalcItem(${idx})">✕</button>
+        </div>
+      `).join('');
+    }
+  }
+  calcTotalSum();
+}
+
+function addCalcItem() {
+  calcItems.push({ service_id: '', qty: 1 });
+  renderCalc();
+}
+
+function removeCalcItem(idx) {
+  calcItems.splice(idx, 1);
+  renderCalc();
+}
+
+function updateCalcItem(idx, field, val) {
+  if (field === 'qty') calcItems[idx].qty = Number(val) || 1;
+  else calcItems[idx][field] = val;
+  renderCalc();
+}
+
+function calcTotalSum() {
+  const total = calcItems.reduce((acc, item) => {
+    const srv = state.services.find(s => s.id === item.service_id);
+    return acc + (srv ? srv.price * item.qty : 0);
+  }, 0);
+  const el = document.getElementById('calcTotalSum');
+  if (el) el.textContent = total.toLocaleString('ru-RU') + ' ₽';
+}
+
+function copyCalcResult() {
+  const total = calcItems.reduce((acc, item) => {
+    const srv = state.services.find(s => s.id === item.service_id);
+    return acc + (srv ? srv.price * item.qty : 0);
+  }, 0);
+  if (total === 0) return alert('Сумма равна 0. Добавьте услуги.');
+  
+  navigator.clipboard.writeText(total.toString()).then(() => {
+    alert('Сумма ' + total.toLocaleString('ru-RU') + ' ₽ скопирована в буфер обмена!');
+  }).catch(err => {
+    alert('Не удалось скопировать: ' + err);
+  });
+}
+
+// Управление справочником услуг
+function openServiceModal(id = null) {
+  // Здесь можно реализовать добавление/редактирование услуг
+  const name = prompt('Название услуги:');
+  if (!name) return;
+  const priceStr = prompt('Цена (руб):');
+  const price = Number(priceStr);
+  if (isNaN(price)) return alert('Неверная цена');
+  const unit = prompt('Ед. изм. (шт, м2, лист, комплекс):', 'шт') || 'шт';
+
+  if (id) {
+    db.from('services').update({ name, price, unit }).eq('id', id).then(({error}) => {
+      if(error) alert(error.message); else loadAllData();
+    });
+  } else {
+    db.from('services').insert([{ name, price, unit }]).then(({error}) => {
+      if(error) alert(error.message); else loadAllData();
+    });
+  }
+}
+
+/* --- КОНЕЦ ЛОГИКИ КАЛЬКУЛЯТОРА --- */
 
 function switchJournalTab(type) {
   document.getElementById('journalOrdersList').classList.toggle('hidden', type !== 'orders');
@@ -2102,7 +2229,12 @@ function downloadAnalyticsExcel() {
     document.body.removeChild(link);
 }
 
-function openClientsModal() { renderClientsList(); document.getElementById('clientsModal').classList.add('open'); }
+function openClientsModal() { 
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  if (!isManager) return alert('У вас нет прав на редактирование клиентов.');
+  renderClientsList(); 
+  document.getElementById('clientsModal').classList.add('open'); 
+}
 function renderClientsList() {
   const el = document.getElementById('clientsList');
   if (!state.clients.length) { el.innerHTML = '<div class="empty">Справочник пуст</div>'; return; }
@@ -2120,6 +2252,9 @@ function renderClientsList() {
 }
 
 function openEditClientModal(id) {
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  if (!isManager) return alert('У вас нет прав на редактирование клиентов.');
+
   const c = state.clients.find(x => x.id === id);
   if (!c) return;
   document.getElementById('editClientId').value = c.id;
@@ -2148,6 +2283,9 @@ async function saveEditedClient() {
 }
 
 async function promptNewClient() {
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  if (!isManager) return alert('У вас нет прав на создание клиентов.');
+
   const name = prompt('Введите название нового клиента:'); if (!name) return;
   const { data, error } = await db.from('clients').insert([{ name }]).select();
   if (error) return alert('Ошибка создания: ' + error.message);
@@ -2158,6 +2296,9 @@ async function promptNewClient() {
 }
 
 async function createNewClient(fromModal = false) {
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  if (!isManager) return alert('У вас нет прав на создание клиентов.');
+
   const name = document.getElementById('newClientName').value; const phone = document.getElementById('newClientPhone').value; if (!name) return;
   const { error } = await db.from('clients').insert([{ name, phone }]);
   if (error) return alert('Ошибка создания: ' + error.message);
