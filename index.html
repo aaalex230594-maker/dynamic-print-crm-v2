@@ -40,7 +40,8 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .logo-wrapper{display:inline-block;transition:transform .3s ease;cursor:pointer}
 .logo-wrapper:hover{transform:scale(1.05);animation:cmyk-glow 2s infinite linear}
 @keyframes cmyk-glow{0%{filter:drop-shadow(0 0 6px #00AEEF)}25%{filter:drop-shadow(0 0 6px #EC008C)}50%{filter:drop-shadow(0 0 6px #FFF200)}75%{filter:drop-shadow(0 0 6px #231F20)}100%{filter:drop-shadow(0 0 6px #00AEEF)}}
-.login-logo{height:60px;margin-bottom:10px}.header-logo{height:32px}
+.login-logo{height:60px;margin-bottom:10px; background: white; border-radius: 8px; padding: 4px;}
+.header-logo{height:32px; background: white; border-radius: 6px; padding: 2px;}
 header{background:linear-gradient(135deg,var(--primary-dark),var(--primary));color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;box-shadow:0 2px 8px rgba(0,0,0,.12)}
 .header-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .header-left{display:flex;align-items:center;gap:10px}
@@ -140,7 +141,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <div id="loginScreen">
   <div class="login-box">
-    <div class="logo-wrapper"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.style.display='none'"></div>
+    <div class="logo-wrapper"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'"></div>
     <h2 style="margin-top:0">Вход в систему</h2>
     <select id="loginUserSelect"><option value="">Загрузка...</option></select>
     <input type="password" id="loginPassword" placeholder="Пароль" />
@@ -154,7 +155,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div class="header-left">
       <!-- Обработчик клика для пасхалки -->
       <div class="logo-wrapper" onclick="handleLogoClick()">
-        <img src="logo.png" alt="Logo" class="header-logo" id="headerLogoImg" onerror="this.style.display='none'">
+        <img src="logo.png" alt="Logo" class="header-logo" id="headerLogoImg" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'">
       </div>
       <h1>Dynamic Print · CRM</h1>
     </div>
@@ -914,7 +915,7 @@ function renderCalc() {
   } else {
     container.innerHTML = calcItems.map((item, idx) => {
       const srv = state.services.find(s => s.id === item.service_id);
-      const price = item.price !== undefined ? item.price : (srv ? srv.price : 0);
+      const price = srv ? srv.price : 0; // Берем цену из справочника
       
       return `
       <div class="calc-row">
@@ -923,10 +924,6 @@ function renderCalc() {
             <option value="">-- Выберите услугу --</option>
             ${state.services.map(s => `<option value="${s.id}" ${s.id===item.service_id?'selected':''}>${s.name} (${s.unit})</option>`).join('')}
           </select>
-        </div>
-        <div class="calc-field">
-          <label>Цена</label>
-          <input type="number" value="${price}" oninput="updateCalcItem(${idx}, 'price', this.value)" placeholder="0" />
         </div>
         <div class="calc-field">
           <label>Кол-во</label>
@@ -943,7 +940,7 @@ function renderCalc() {
 }
 
 function addCalcItem() {
-  calcItems.push({ service_id: '', qty: 1, price: 0 });
+  calcItems.push({ service_id: '', qty: 1 });
   renderCalc();
 }
 
@@ -953,18 +950,24 @@ function removeCalcItem(idx) {
 }
 
 function updateCalcItem(idx, field, val) {
-  if (field === 'qty' || field === 'price') calcItems[idx][field] = Number(val) || 0;
+  if (field === 'qty') calcItems[idx].qty = Number(val) || 0;
   else calcItems[idx][field] = val;
-  renderCalc();
+
+  // Мгновенное обновление суммы в строке без перерисовки всей таблицы (фикс потери фокуса)
+  const srv = state.services.find(s => s.id === calcItems[idx].service_id);
+  const price = srv ? srv.price : 0;
+  const sumEl = document.getElementById(`calc-sum-${idx}`);
+  if (sumEl) {
+      sumEl.textContent = (calcItems[idx].qty * price).toLocaleString('ru-RU') + ' ₽';
+  }
+  
+  calcTotalSum();
 }
 
 function calcTotalSum() {
   const total = calcItems.reduce((acc, item) => {
-    let price = item.price;
-    if (price === undefined) {
-      const srv = state.services.find(s => s.id === item.service_id);
-      price = srv ? srv.price : 0;
-    }
+    const srv = state.services.find(s => s.id === item.service_id);
+    const price = srv ? srv.price : 0;
     return acc + (price * item.qty);
   }, 0);
   const el = document.getElementById('calcTotalSum');
@@ -973,11 +976,8 @@ function calcTotalSum() {
 
 function copyCalcResult() {
   const total = calcItems.reduce((acc, item) => {
-    let price = item.price;
-    if (price === undefined) {
-      const srv = state.services.find(s => s.id === item.service_id);
-      price = srv ? srv.price : 0;
-    }
+    const srv = state.services.find(s => s.id === item.service_id);
+    const price = srv ? srv.price : 0;
     return acc + (price * item.qty);
   }, 0);
   if (total === 0) return alert('Сумма равна 0. Добавьте услуги.');
