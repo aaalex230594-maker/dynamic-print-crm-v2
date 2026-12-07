@@ -14,7 +14,7 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 
 /* Стили для загрузочного экрана (Сплэш) */
 #appLoading {
-  position: fixed; inset: 0; background: #1c202b; z-index: 99999; 
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: #1c202b; z-index: 99999; 
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   transition: opacity 0.4s ease;
 }
@@ -28,9 +28,9 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-12px); }
 }
-.splash-logo { font-size: 28px; font-weight: 900; letter-spacing: 1px; color: #fff; font-family: Arial, sans-serif; }
+.splash-logo { font-size: 28px; font-weight: 900; letter-spacing: 1px; color: #fff; font-family: Arial, sans-serif; text-align: center; width: 100%; }
 .splash-logo span { color: #e53935; }
-.splash-sub { font-size: 12px; color: #7b8a9e; letter-spacing: 3px; margin-top: 12px; text-transform: uppercase; font-weight: 600; }
+.splash-sub { font-size: 12px; color: #7b8a9e; letter-spacing: 3px; margin-top: 12px; text-transform: uppercase; font-weight: 600; text-align: center; width: 100%; }
 
 #loginScreen{position:fixed;inset:0;background:linear-gradient(135deg,var(--primary-dark),var(--primary));z-index:10000;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px}
 .login-box{background:var(--card);padding:30px 20px;border-radius:16px;width:100%;max-width:360px;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.2)}
@@ -109,10 +109,18 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 #bulkActionsBar { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:var(--card); border:2px solid var(--primary); padding:12px 16px; border-radius:12px; display:flex; align-items:center; gap:12px; z-index:50; box-shadow:0 8px 24px rgba(0,0,0,0.5); width:90%; max-width:600px; justify-content:space-between; animation: slideUp 0.3s ease; }
 @keyframes slideUp { from { bottom: 40px; opacity: 0; } to { bottom: 80px; opacity: 1; } }
 
-.calc-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.calc-row input[type="number"] { width: 80px; }
-.calc-row .btn { padding: 4px 8px; min-height: 32px; }
+/* Стили калькулятора */
+.calc-row { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 12px; flex-wrap: wrap; }
+.calc-row .calc-select { flex: 1; min-width: 200px; }
+.calc-row .calc-field { width: 90px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; }
+.calc-row .calc-field label { font-size: 11px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.calc-row .calc-total { width: 100px; text-align: right; font-weight: bold; padding-bottom: 12px; flex-shrink: 0; }
+.calc-row .btn-remove { margin-bottom: 4px; }
 
+.service-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; border-bottom: 1px solid var(--border); }
+.service-item:last-child { border-bottom: none; }
+.service-info { display: flex; flex-direction: column; gap: 4px; }
+.service-price { font-weight: bold; color: var(--primary); }
 </style>
 </head>
 <body>
@@ -132,7 +140,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <div id="loginScreen">
   <div class="login-box">
-    <div class="logo-wrapper"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231d4ed8'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23ffffff' font-weight='bold' font-family='Arial'>DP</text></svg>" alt="Logo" class="login-logo"></div>
+    <div class="logo-wrapper"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.style.display='none'"></div>
     <h2 style="margin-top:0">Вход в систему</h2>
     <select id="loginUserSelect"><option value="">Загрузка...</option></select>
     <input type="password" id="loginPassword" placeholder="Пароль" />
@@ -146,7 +154,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div class="header-left">
       <!-- Обработчик клика для пасхалки -->
       <div class="logo-wrapper" onclick="handleLogoClick()">
-        <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231d4ed8'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23ffffff' font-weight='bold' font-family='Arial'>DP</text></svg>" alt="Logo" class="header-logo" id="headerLogoImg">
+        <img src="logo.png" alt="Logo" class="header-logo" id="headerLogoImg" onerror="this.style.display='none'">
       </div>
       <h1>Dynamic Print · CRM</h1>
     </div>
@@ -245,14 +253,21 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <section id="tab-calc" class="hidden">
     <div class="card">
       <h3 style="margin-top:0">Калькулятор заказов</h3>
-      <p style="font-size:12px;color:var(--muted)">Выберите услуги и укажите количество, чтобы посчитать стоимость.</p>
       
-      <div style="margin-bottom:12px;">
+      <div style="margin-bottom:16px;">
         <button class="btn btn-primary btn-sm" style="width:100%" onclick="openServiceModal()">+ Добавить услугу в справочник</button>
       </div>
 
+      <!-- Список услуг -->
+      <div id="servicesList" style="margin-bottom:20px; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px; max-height:200px; overflow-y:auto;">
+        <div class="empty" style="padding:10px">Справочник пуст</div>
+      </div>
+
+      <div style="border-top:1px dashed var(--border); margin: 16px 0;"></div>
+
+      <p style="font-size:12px;color:var(--muted); margin-bottom:12px;">Выберите услуги и укажите количество, чтобы посчитать стоимость.</p>
       <div id="calcItems" style="margin-bottom:16px;"></div>
-      <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addCalcItem()">+ Добавить строку</button>
+      <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addCalcItem()">+ Добавить строку расчета</button>
 
       <div class="stock-box" style="margin-bottom:16px; background:var(--bg); padding:12px; border-radius:10px; display:flex; justify-content:space-between; font-weight:bold; font-size:18px;">
         <span>Итого:</span> <span id="calcTotalSum">0 ₽</span>
@@ -584,9 +599,9 @@ let logoTimer = null;
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
-// --- ЛОГОТИПЫ В SVG ---
-const LOGO_DEFAULT = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231d4ed8'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23ffffff' font-weight='bold' font-family='Arial'>DP</text></svg>";
-const LOGO_DYNAMO = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='%23ffffff'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23003399' font-weight='bold' font-family='Arial'>Д</text></svg>";
+// --- ЛОГОТИПЫ ---
+const LOGO_DEFAULT = "logo.png";
+const LOGO_DYNAMO = "FC_Dynamo_Moscow_Logo.png";
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
@@ -838,7 +853,7 @@ async function loadAllData(silent = false) {
     const managers = [...new Set(state.orders.map(o => o.manager))];
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
 
-    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc();
+    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
   } catch (err) {
     alert('Ошибка загрузки данных: ' + err.message);
   }
@@ -856,7 +871,7 @@ function switchTab(tab) {
           if(chartStatusesInstance) chartStatusesInstance.resize();
       }, 100);
   }
-  if (tab === 'calc') renderCalc();
+  if (tab === 'calc') { renderCalc(); renderServicesList(); }
   if (tab === 'history') {
     const isBoss = ['admin', 'boss'].includes(state.user.role);
     if (isBoss) switchJournalTab('orders');
@@ -864,35 +879,65 @@ function switchTab(tab) {
   }
 }
 
-/* --- ЛОГИКА КАЛЬКУЛЯТОРА --- */
+/* --- ЛОГИКА КАЛЬКУЛЯТОРА И СПРАВОЧНИКА --- */
+function renderServicesList() {
+  const container = document.getElementById('servicesList');
+  if (!container) return;
+  
+  if (!state.services.length) {
+    container.innerHTML = '<div class="empty" style="padding:10px">Справочник пуст</div>';
+    return;
+  }
+  
+  container.innerHTML = state.services.map(s => `
+    <div class="service-item">
+      <div class="service-info">
+        <span style="font-weight:600">${s.name}</span>
+        <span class="service-price">${s.price} ₽ / ${s.unit}</span>
+      </div>
+      <div style="display:flex; gap:4px;">
+        <button class="btn btn-sm btn-outline" onclick="openServiceModal('${s.id}')">✏️</button>
+        <button class="btn btn-sm btn-outline" style="color:var(--danger)" onclick="deleteService('${s.id}')">✕</button>
+      </div>
+    </div>
+  `).join('');
+}
+
 function renderCalc() {
   const container = document.getElementById('calcItems');
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
   
   if (!container) return;
 
-  if (!state.services.length) {
-    container.innerHTML = '<div class="empty">Справочник услуг пуст. Добавьте первую услугу.</div>';
+  if (calcItems.length === 0) {
+    container.innerHTML = '<div class="empty">Добавьте строки для расчета</div>';
   } else {
-    if (calcItems.length === 0) {
-      container.innerHTML = '<div class="empty">Добавьте услуги для расчета</div>';
-    } else {
-      container.innerHTML = calcItems.map((item, idx) => {
-        const srv = state.services.find(s => s.id === item.service_id);
-        const price = item.price !== undefined ? item.price : (srv ? srv.price : 0);
-        return `
-        <div class="calc-row">
-          <select onchange="updateCalcItem(${idx}, 'service_id', this.value)" style="flex:1;">
+    container.innerHTML = calcItems.map((item, idx) => {
+      const srv = state.services.find(s => s.id === item.service_id);
+      const price = item.price !== undefined ? item.price : (srv ? srv.price : 0);
+      
+      return `
+      <div class="calc-row">
+        <div class="calc-select">
+          <select onchange="updateCalcItem(${idx}, 'service_id', this.value)">
             <option value="">-- Выберите услугу --</option>
             ${state.services.map(s => `<option value="${s.id}" ${s.id===item.service_id?'selected':''}>${s.name} (${s.unit})</option>`).join('')}
           </select>
-          <input type="number" value="${price}" oninput="updateCalcItem(${idx}, 'price', this.value)" placeholder="Цена" style="width:80px;" />
-          <input type="number" value="${item.qty}" oninput="updateCalcItem(${idx}, 'qty', this.value)" placeholder="Кол-во" style="width:80px;" />
-          <div style="width:80px; text-align:right; font-weight:bold;" id="calc-sum-${idx}">${(item.qty * price).toLocaleString('ru-RU')} ₽</div>
-          <button class="btn btn-sm btn-outline" style="color:var(--danger);" onclick="removeCalcItem(${idx})">✕</button>
         </div>
-      `}).join('');
-    }
+        <div class="calc-field">
+          <label>Цена</label>
+          <input type="number" value="${price}" oninput="updateCalcItem(${idx}, 'price', this.value)" placeholder="0" />
+        </div>
+        <div class="calc-field">
+          <label>Кол-во</label>
+          <input type="number" value="${item.qty}" oninput="updateCalcItem(${idx}, 'qty', this.value)" placeholder="0" />
+        </div>
+        <div class="calc-total" id="calc-sum-${idx}">
+          ${(item.qty * price).toLocaleString('ru-RU')} ₽
+        </div>
+        <button class="btn btn-sm btn-outline btn-remove" style="color:var(--danger);" onclick="removeCalcItem(${idx})">✕</button>
+      </div>
+    `}).join('');
   }
   calcTotalSum();
 }
@@ -1001,6 +1046,17 @@ async function saveService() {
     alert('Ошибка: ' + err.message);
   } finally {
     btn.disabled = false; btn.textContent = 'Сохранить';
+  }
+}
+
+async function deleteService(id) {
+  if (!confirm('Удалить эту услугу из справочника?')) return;
+  try {
+    const { error } = await db.from('services').delete().eq('id', id);
+    if (error) throw error;
+    await loadAllData();
+  } catch (err) {
+    alert('Ошибка удаления: ' + err.message);
   }
 }
 
