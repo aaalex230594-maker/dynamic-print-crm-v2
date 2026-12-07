@@ -1398,7 +1398,7 @@ function mergeSelectedOrders() {
     let mergedItems = [];
     selectedData.forEach(o => {
         (o.order_items || []).forEach(item => {
-            mergedItems.push({...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false});
+            mergedItems.push({...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price});
         });
     });
 
@@ -1646,7 +1646,11 @@ function openOrderModal(id = null) {
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = o.client_id || '';
     
-    draftOrderItems = (o.order_items || []).sort((a,b)=>a.seq-b.seq).map(item => ({...item}));
+    draftOrderItems = (o.order_items || []).sort((a,b)=>a.seq-b.seq).map(item => ({
+      ...item, 
+      is_fixed_sum: false, 
+      sum: item.qty * item.price
+    }));
   } else {
     document.getElementById('ordNumber').value = getNextOrderNumber();
     
@@ -1693,7 +1697,14 @@ async function copyOrder(id) {
   document.getElementById('ordComment').value = o.comment || ''; 
 
   draftOrderItems = (o.order_items || []).map(item => ({
-      ...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false
+      ...item, 
+      id: undefined, 
+      seq: undefined, 
+      status: 'new', 
+      paper_deducted: false, 
+      is_delivered: false,
+      is_fixed_sum: false,
+      sum: item.qty * item.price
   }));
 
   onClientSelectChange();
@@ -1723,7 +1734,24 @@ function onClientSelectChange() {
 }
 
 function addOrderItemBlock() {
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false });
+  draftOrderItems.push({ 
+    tempId: Date.now() + Math.random(), 
+    item_name: '', 
+    format: '', 
+    color: '4+4', 
+    material_id: '', 
+    material_manual: '', 
+    qty: 0, 
+    price: 0, 
+    sum: 0,
+    spent_sheets: 0, 
+    item_type: 'own', 
+    status: 'new', 
+    paper_deducted: false, 
+    comment: '', 
+    is_delivered: false,
+    is_fixed_sum: false 
+  });
   renderDraftItems();
 }
 
@@ -1739,6 +1767,9 @@ function renderDraftItems() {
       const disabled = (isProdOnly && (k === 'new' || k === 'in_queue') && item.status !== k) ? 'disabled' : '';
       stOptions += `<option value="${k}" ${k===item.status?'selected':''} ${disabled}>${v}</option>`;
     });
+
+    const isFixed = !!item.is_fixed_sum;
+    const currentSum = isFixed ? (item.sum || 0) : ((item.qty || 0) * (item.price || 0));
 
     return `<div class="item-block">
       <div class="item-block-header"><span>Позиция ${idx + 1}</span><div style="display:flex;gap:6px"><select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select><button class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button></div></div>
@@ -1781,11 +1812,16 @@ function renderDraftItems() {
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0">
           <label style="font-size:11px;color:var(--muted)">Тираж (шт)</label>
-          <input type="number" placeholder="0" value="${item.qty}" oninput="updateDraftItem(${idx}, 'qty', this.value); calcItemSum(${idx})" />
+          <input type="number" placeholder="0" value="${item.qty || 0}" oninput="updateDraftItem(${idx}, 'qty', this.value)" />
         </div>
         <div class="form-group" style="margin-bottom:0">
-          <label style="font-size:11px;color:var(--muted)">Цена за шт (₽)</label>
-          <input type="number" placeholder="0" value="${item.price}" oninput="updateDraftItem(${idx}, 'price', this.value); calcItemSum(${idx})" />
+          <label style="font-size:11px;color:var(--muted); display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none;">
+            <input type="checkbox" ${isFixed ? 'checked' : ''} onchange="updateDraftItem(${idx}, 'is_fixed_sum', this.checked)" style="width:16px; height:16px; margin:0;"> Сумма из калькулятора
+          </label>
+          ${isFixed 
+            ? `<input type="number" placeholder="Итоговая сумма (₽)" value="${item.sum || 0}" oninput="updateDraftItem(${idx}, 'sum', this.value)" />`
+            : `<input type="number" placeholder="Цена за шт (₽)" value="${item.price || 0}" oninput="updateDraftItem(${idx}, 'price', this.value)" />`
+          }
         </div>
       </div>
 
@@ -1795,9 +1831,9 @@ function renderDraftItems() {
           <input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" />
         </div>
         <div class="form-group" style="margin-bottom:0">
-          <label style="font-size:11px;color:var(--muted)">Сумма</label>
+          <label style="font-size:11px;color:var(--muted)">Итоговая сумма позиции</label>
           <div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">
-            ${(Number(item.qty) * Number(item.price)).toLocaleString('ru-RU')} ₽
+            ${currentSum.toLocaleString('ru-RU')} ₽
           </div>
         </div>
       </div>
@@ -1819,24 +1855,47 @@ function renderDraftItems() {
   }, 10);
 }
 
-function calcItemSum(idx) {
-  const sumEl = document.getElementById(`item-sum-${idx}`);
-  if (sumEl) {
-      const q = Number(draftOrderItems[idx].qty) || 0;
-      const p = Number(draftOrderItems[idx].price) || 0;
-      sumEl.textContent = (q * p).toLocaleString('ru-RU') + ' ₽';
-  }
-}
-
 function updateDraftItem(idx, field, val) {
-  if (field === 'qty' || field === 'price' || field === 'spent_sheets') val = Number(val) || 0;
+  if (['qty', 'price', 'spent_sheets', 'sum'].includes(field)) val = Number(val) || 0;
+  
   draftOrderItems[idx][field] = val;
 
-  if (field === 'material_id') { draftOrderItems[idx].material_manual = ''; renderDraftItems(); } else { calcTotal(); }
+  if (field === 'material_id') { draftOrderItems[idx].material_manual = ''; renderDraftItems(); return; }
+
+  if (field === 'is_fixed_sum') {
+    if (val) {
+      // Если включили фикс. сумму, переносим текущую рассчитанную сумму в поле ввода
+      draftOrderItems[idx].sum = (draftOrderItems[idx].qty || 0) * (draftOrderItems[idx].price || 0);
+    } else {
+      // Если выключили, пересчитываем цену из введенной фикс. суммы
+      draftOrderItems[idx].price = draftOrderItems[idx].qty > 0 ? Number(((draftOrderItems[idx].sum || 0) / draftOrderItems[idx].qty).toFixed(2)) : 0;
+    }
+    renderDraftItems();
+    return;
+  }
+
+  const item = draftOrderItems[idx];
+  
+  if (item.is_fixed_sum) {
+    item.price = item.qty > 0 ? Number(((item.sum || 0) / item.qty).toFixed(2)) : 0;
+  } else {
+    item.sum = (item.qty || 0) * (item.price || 0);
+  }
+
+  const sumEl = document.getElementById(`item-sum-${idx}`);
+  if (sumEl) {
+    sumEl.textContent = (item.is_fixed_sum ? item.sum : (item.qty * item.price)).toLocaleString('ru-RU') + ' ₽';
+  }
+  calcTotal();
 }
 
 function removeDraftItem(idx) { draftOrderItems.splice(idx, 1); renderDraftItems(); }
-function calcTotal() { document.getElementById('ordTotalSum').textContent = draftOrderItems.reduce((acc, i) => acc + (i.qty * i.price), 0).toLocaleString('ru-RU') + ' ₽'; }
+
+function calcTotal() { 
+  document.getElementById('ordTotalSum').textContent = draftOrderItems.reduce((acc, i) => {
+    return acc + (i.is_fixed_sum ? (i.sum || 0) : ((i.qty || 0) * (i.price || 0)));
+  }, 0).toLocaleString('ru-RU') + ' ₽'; 
+}
 
 async function saveOrder() {
   const id = document.getElementById('editOrderId').value; 
@@ -1856,6 +1915,9 @@ async function saveOrder() {
 
   for (let i = 0; i < draftOrderItems.length; i++) {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
+    if (draftOrderItems[i].is_fixed_sum && (!draftOrderItems[i].qty || draftOrderItems[i].qty <= 0)) {
+      return alert(`В позиции ${i+1} указана фиксированная сумма, но тираж равен 0. Укажите тираж (например, 1 шт).`);
+    }
   }
 
   for (let i = 0; i < draftOrderItems.length; i++) {
@@ -2019,7 +2081,6 @@ async function saveOrder() {
     
     closeModal('orderModal'); 
     
-    // Вот здесь мы вызываем пересчет статуса после сохранения формы!
     await recalculateOrderStatus(orderId);
     
   } catch (err) {
@@ -2603,7 +2664,21 @@ function renderTemplates() {
   const el = document.getElementById('templatesList'); if (!state.templates.length) { el.innerHTML = '<div class="empty">Шаблонов нет</div>'; return; }
   el.innerHTML = state.templates.map(t => `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding:10px 0;"><div><strong>${t.name}</strong><br><span style="font-size:12px;color:var(--muted)">Позиций: ${t.payload.length}</span></div><button class="btn btn-sm btn-primary" onclick="applyTemplate('${t.id}')">Использовать</button></div>`).join('');
 }
-function applyTemplate(id) { const t = state.templates.find(x => x.id === id); closeModal('templatesModal'); openOrderModal(null); draftOrderItems = JSON.parse(JSON.stringify(t.payload)).map(i => ({...i, id: undefined, status:'new', paper_deducted: false, is_delivered: false})); renderDraftItems(); }
+function applyTemplate(id) { 
+  const t = state.templates.find(x => x.id === id); 
+  closeModal('templatesModal'); 
+  openOrderModal(null); 
+  draftOrderItems = JSON.parse(JSON.stringify(t.payload)).map(i => ({
+    ...i, 
+    id: undefined, 
+    status:'new', 
+    paper_deducted: false, 
+    is_delivered: false,
+    is_fixed_sum: false,
+    sum: i.qty * i.price
+  })); 
+  renderDraftItems(); 
+}
 
 function renderSettingsStaff() {
   const el = document.getElementById('staffList');
