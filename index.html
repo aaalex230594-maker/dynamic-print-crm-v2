@@ -698,29 +698,39 @@ async function logout() { await db.auth.signOut(); location.reload(); }
 
 async function loadAllData() {
   try {
-    const [resOrders, resMaterials, resClients, resTemplates, resHistory, resStaff, resStockLogs] = await Promise.all([
-      db.from('orders').select('*, clients(name, phone), order_items(*)').order('created_at', { ascending: false }),
+    // 1. Загружаем легкие данные (склад, клиенты, сотрудники) - быстро
+    const [resMaterials, resClients, resStaff] = await Promise.all([
       db.from('materials').select('*').order('category').order('name'),
       db.from('clients').select('*').order('name'),
+      db.from('staff').select('*').order('name')
+    ]);
+
+    state.materials = resMaterials.data || [];
+    state.clients = resClients.data || [];
+    state.staffList = resStaff.data || [];
+    
+    renderStock(); renderSettingsStaff(); renderClientsList(); 
+
+    // 2. Загружаем тяжелые данные (заказы, логи) - чуть дольше
+    document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>';
+    
+    const [resOrders, resTemplates, resHistory, resStockLogs] = await Promise.all([
+      db.from('orders').select('*, clients(name, phone), order_items(*)').order('created_at', { ascending: false }),
       db.from('order_templates').select('*').order('name'),
       db.from('journal_logs').select('*').order('created_at', { ascending: false }).limit(100),
-      db.from('staff').select('*').order('name'),
       db.from('stock_logs').select('*').order('created_at', { ascending: false }).limit(100)
     ]);
 
     state.orders = resOrders.data || [];
-    state.materials = resMaterials.data || [];
-    state.clients = resClients.data || [];
     state.templates = resTemplates.data || [];
     state.history = resHistory.data || [];
-    state.staffList = resStaff.data || [];
     state.stockLogs = resStockLogs.data || [];
 
     document.getElementById('headerSummary').textContent = `Заказов: ${state.orders.length} · Склад: ${state.materials.length}`;
     const managers = [...new Set(state.orders.map(o => o.manager))];
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
 
-    renderOrders(); renderStock(); renderSettingsStaff(); renderClientsList(); renderTemplates(); renderHistory(); renderStockLogs();
+    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs();
   } catch (err) {
     alert('Ошибка загрузки данных: ' + err.message);
   }
@@ -1448,7 +1458,6 @@ function renderDraftItems() {
     
     let stOptions = '';
     Object.entries(stTranslate).forEach(([k,v]) => {
-      // Производству запрещаем ставить статусы "Согласование" и "В работу"
       const disabled = (isProdOnly && (k === 'new' || k === 'in_queue') && item.status !== k) ? 'disabled' : '';
       stOptions += `<option value="${k}" ${k===item.status?'selected':''} ${disabled}>${v}</option>`;
     });
