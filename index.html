@@ -132,7 +132,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <div id="loginScreen">
   <div class="login-box">
-    <div class="logo-wrapper"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.style.display='none'"></div>
+    <div class="logo-wrapper"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231d4ed8'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23ffffff' font-weight='bold' font-family='Arial'>DP</text></svg>" alt="Logo" class="login-logo"></div>
     <h2 style="margin-top:0">Вход в систему</h2>
     <select id="loginUserSelect"><option value="">Загрузка...</option></select>
     <input type="password" id="loginPassword" placeholder="Пароль" />
@@ -146,7 +146,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div class="header-left">
       <!-- Обработчик клика для пасхалки -->
       <div class="logo-wrapper" onclick="handleLogoClick()">
-        <img src="logo.png" alt="Logo" class="header-logo" id="headerLogoImg" onerror="this.style.display='none'">
+        <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231d4ed8'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23ffffff' font-weight='bold' font-family='Arial'>DP</text></svg>" alt="Logo" class="header-logo" id="headerLogoImg">
       </div>
       <h1>Dynamic Print · CRM</h1>
     </div>
@@ -536,6 +536,35 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   </div>
 </div></div>
 
+<!-- Модальное окно для создания/редактирования услуги -->
+<div class="modal-backdrop" id="serviceModal"><div class="modal" style="max-width: 400px;">
+  <h3 id="serviceModalTitle" style="margin-top:0">Новая услуга</h3>
+  <input type="hidden" id="editServiceId" />
+  <div class="form-group">
+    <label>Название услуги</label>
+    <input type="text" id="serviceName" placeholder="Например: Печать А4" />
+  </div>
+  <div class="row-2">
+    <div class="form-group">
+      <label>Цена (₽)</label>
+      <input type="number" id="servicePrice" step="any" placeholder="0" />
+    </div>
+    <div class="form-group">
+      <label>Ед. изм.</label>
+      <select id="serviceUnit">
+        <option value="шт">шт</option>
+        <option value="лист">лист</option>
+        <option value="м2">м2</option>
+        <option value="комплекс">комплекс</option>
+      </select>
+    </div>
+  </div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('serviceModal')">Отмена</button>
+    <button class="btn btn-primary" style="flex:1" onclick="saveService()">Сохранить</button>
+  </div>
+</div></div>
+
 <script>
 const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
@@ -556,6 +585,10 @@ let logoClickCount = 0;
 let logoTimer = null;
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
+
+// --- ЛОГОТИПЫ В SVG ---
+const LOGO_DEFAULT = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231d4ed8'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23ffffff' font-weight='bold' font-family='Arial'>DP</text></svg>";
+const LOGO_DYNAMO = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='%23ffffff'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='%23003399' font-weight='bold' font-family='Arial'>Д</text></svg>";
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
@@ -598,7 +631,7 @@ function applyLogoSrc() {
   const isDynamo = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true';
   const logoEl = document.getElementById('headerLogoImg');
   if (logoEl) {
-    logoEl.src = isDynamo ? 'FC_Dynamo_Moscow_Logo.png' : 'logo.png';
+    logoEl.src = isDynamo ? LOGO_DYNAMO : LOGO_DEFAULT;
     if (isDynamo) logoEl.style.filter = 'drop-shadow(0 0 4px rgba(255,255,255,0.5))';
     else logoEl.style.filter = 'none';
   }
@@ -844,24 +877,28 @@ function renderCalc() {
     if (calcItems.length === 0) {
       container.innerHTML = '<div class="empty">Добавьте услуги для расчета</div>';
     } else {
-      container.innerHTML = calcItems.map((item, idx) => `
+      container.innerHTML = calcItems.map((item, idx) => {
+        const srv = state.services.find(s => s.id === item.service_id);
+        const price = item.price !== undefined ? item.price : (srv ? srv.price : 0);
+        return `
         <div class="calc-row">
           <select onchange="updateCalcItem(${idx}, 'service_id', this.value)" style="flex:1;">
             <option value="">-- Выберите услугу --</option>
-            ${state.services.map(s => `<option value="${s.id}" ${s.id===item.service_id?'selected':''}>${s.name} (${s.price} ₽/${s.unit})</option>`).join('')}
+            ${state.services.map(s => `<option value="${s.id}" ${s.id===item.service_id?'selected':''}>${s.name} (${s.unit})</option>`).join('')}
           </select>
+          <input type="number" value="${price}" oninput="updateCalcItem(${idx}, 'price', this.value)" placeholder="Цена" style="width:80px;" />
           <input type="number" value="${item.qty}" oninput="updateCalcItem(${idx}, 'qty', this.value)" placeholder="Кол-во" style="width:80px;" />
-          <div style="width:80px; text-align:right; font-weight:bold;" id="calc-sum-${idx}">${(item.qty * (state.services.find(s => s.id === item.service_id)?.price || 0)).toLocaleString('ru-RU')} ₽</div>
+          <div style="width:80px; text-align:right; font-weight:bold;" id="calc-sum-${idx}">${(item.qty * price).toLocaleString('ru-RU')} ₽</div>
           <button class="btn btn-sm btn-outline" style="color:var(--danger);" onclick="removeCalcItem(${idx})">✕</button>
         </div>
-      `).join('');
+      `}).join('');
     }
   }
   calcTotalSum();
 }
 
 function addCalcItem() {
-  calcItems.push({ service_id: '', qty: 1 });
+  calcItems.push({ service_id: '', qty: 1, price: 0 });
   renderCalc();
 }
 
@@ -871,15 +908,19 @@ function removeCalcItem(idx) {
 }
 
 function updateCalcItem(idx, field, val) {
-  if (field === 'qty') calcItems[idx].qty = Number(val) || 1;
+  if (field === 'qty' || field === 'price') calcItems[idx][field] = Number(val) || 0;
   else calcItems[idx][field] = val;
   renderCalc();
 }
 
 function calcTotalSum() {
   const total = calcItems.reduce((acc, item) => {
-    const srv = state.services.find(s => s.id === item.service_id);
-    return acc + (srv ? srv.price * item.qty : 0);
+    let price = item.price;
+    if (price === undefined) {
+      const srv = state.services.find(s => s.id === item.service_id);
+      price = srv ? srv.price : 0;
+    }
+    return acc + (price * item.qty);
   }, 0);
   const el = document.getElementById('calcTotalSum');
   if (el) el.textContent = total.toLocaleString('ru-RU') + ' ₽';
@@ -887,8 +928,12 @@ function calcTotalSum() {
 
 function copyCalcResult() {
   const total = calcItems.reduce((acc, item) => {
-    const srv = state.services.find(s => s.id === item.service_id);
-    return acc + (srv ? srv.price * item.qty : 0);
+    let price = item.price;
+    if (price === undefined) {
+      const srv = state.services.find(s => s.id === item.service_id);
+      price = srv ? srv.price : 0;
+    }
+    return acc + (price * item.qty);
   }, 0);
   if (total === 0) return alert('Сумма равна 0. Добавьте услуги.');
   
@@ -904,21 +949,58 @@ function openServiceModal(id = null) {
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
   if (!isManager) return alert('У вас нет прав на редактирование услуг.');
 
-  const name = prompt('Название услуги:');
-  if (!name) return;
-  const priceStr = prompt('Цена (руб):');
-  const price = Number(priceStr);
-  if (isNaN(price)) return alert('Неверная цена');
-  const unit = prompt('Ед. изм. (шт, м2, лист, комплекс):', 'шт') || 'шт';
+  const modal = document.getElementById('serviceModal');
+  const title = document.getElementById('serviceModalTitle');
+  const editId = document.getElementById('editServiceId');
+  const nameInput = document.getElementById('serviceName');
+  const priceInput = document.getElementById('servicePrice');
+  const unitSelect = document.getElementById('serviceUnit');
 
   if (id) {
-    db.from('services').update({ name, price, unit }).eq('id', id).then(({error}) => {
-      if(error) alert(error.message); else loadAllData();
-    });
+    const srv = state.services.find(s => s.id === id);
+    if (!srv) return;
+    title.textContent = 'Редактировать услугу';
+    editId.value = id;
+    nameInput.value = srv.name;
+    priceInput.value = srv.price;
+    unitSelect.value = srv.unit;
   } else {
-    db.from('services').insert([{ name, price, unit }]).then(({error}) => {
-      if(error) alert(error.message); else loadAllData();
-    });
+    title.textContent = 'Новая услуга';
+    editId.value = '';
+    nameInput.value = '';
+    priceInput.value = '';
+    unitSelect.value = 'шт';
+  }
+
+  modal.classList.add('open');
+}
+
+async function saveService() {
+  const id = document.getElementById('editServiceId').value;
+  const name = document.getElementById('serviceName').value.trim();
+  const price = Number(document.getElementById('servicePrice').value);
+  const unit = document.getElementById('serviceUnit').value;
+
+  if (!name) return alert('Введите название услуги');
+  if (isNaN(price)) return alert('Введите корректную цену');
+
+  const btn = document.querySelector('#serviceModal .btn-primary');
+  btn.disabled = true; btn.textContent = 'Сохранение...';
+
+  try {
+    if (id) {
+      const { error } = await db.from('services').update({ name, price, unit }).eq('id', id);
+      if (error) throw error;
+    } else {
+      const { error } = await db.from('services').insert([{ name, price, unit }]);
+      if (error) throw error;
+    }
+    closeModal('serviceModal');
+    await loadAllData();
+  } catch (err) {
+    alert('Ошибка: ' + err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Сохранить';
   }
 }
 
@@ -1901,7 +1983,8 @@ async function saveOrder() {
       status: item.status || 'new',
       paper_deducted: item.paper_deducted || false,
       comment: item.comment || null,
-      is_delivered: item.is_delivered || false
+      is_delivered: item.is_delivered || false,
+      price_override: item.price_override || null
     }));
     
     if (itemsToInsert.length > 0) {
@@ -1910,7 +1993,7 @@ async function saveOrder() {
     }
     
     closeModal('orderModal'); 
-    await loadAllData();
+    await recalculateOrderStatus(orderId);
     
   } catch (err) {
     alert(err.message || 'Ошибка при сохранении');
@@ -1952,6 +2035,9 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   const item = order.order_items.find(i => i.id === itemId);
   if (!item) return;
 
+  // Сохраняем позицию скролла
+  const scrollY = window.scrollY;
+
   let updateData = { status: newStatus };
 
   if (newStatus === 'in_work' && item.status !== 'in_work' && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
@@ -1979,12 +2065,15 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   }]);
 
   await recalculateOrderStatus(orderId);
+  window.scrollTo(0, scrollY);
 }
 
 async function toggleDelivered(itemId, orderId, currentStatus) {
+  const scrollY = window.scrollY;
   const newStatus = !currentStatus;
   await db.from('order_items').update({ is_delivered: newStatus }).eq('id', itemId);
   await recalculateOrderStatus(orderId);
+  window.scrollTo(0, scrollY);
 }
 
 async function toggleItemStop(itemId, orderId) {
@@ -1992,6 +2081,8 @@ async function toggleItemStop(itemId, orderId) {
   if (!order) return;
   const item = order.order_items.find(i => i.id === itemId);
   if (!item) return;
+
+  const scrollY = window.scrollY;
 
   if (item.status === 'stop') {
       await db.from('order_items').update({ status: item.prev_status || 'new', prev_status: null }).eq('id', itemId);
@@ -2006,6 +2097,7 @@ async function toggleItemStop(itemId, orderId) {
   }
   
   await recalculateOrderStatus(orderId);
+  window.scrollTo(0, scrollY);
 }
 
 async function recalculateOrderStatus(orderId) {
@@ -2044,6 +2136,8 @@ async function toggleOrderStop(orderId, currentStatus) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
 
+  const scrollY = window.scrollY;
+
   if (currentStatus === 'stop') {
       const stoppedItems = order.order_items.filter(i => i.status === 'stop');
       
@@ -2070,6 +2164,7 @@ async function toggleOrderStop(orderId, currentStatus) {
       }]);
       await loadAllData();
   }
+  window.scrollTo(0, scrollY);
 }
 
 async function deleteOrder(id) {
