@@ -9,7 +9,6 @@
 <style>
 :root{--bg:#f3f4f6;--card:#fff;--text:#111827;--muted:#6b7280;--primary:#1d4ed8;--primary-dark:#1e3a8a;--danger:#dc2626;--success:#15803d;--warning:#d97706;--border:#e5e7eb;--radius:14px;--input-bg:#fff;--shadow:0 1px 3px rgba(0,0,0,.04);--nav-active-bg:#eff6ff}
 [data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--primary:#3b82f6;--primary-dark:#1e3a8a;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b;--border:#334155;--input-bg:#0f172a;--shadow:0 1px 3px rgba(0,0,0,.3);--nav-active-bg:rgba(59,130,246,.15)}
-[data-theme="dynamo"]{--bg:#0a1c3d;--card:#ffffff;--text:#0a1c3d;--muted:#6b7280;--primary:#0047ab;--primary-dark:#002e6d;--danger:#dc2626;--success:#15803d;--warning:#d97706;--border:#cbd5e1;--input-bg:#fff;--shadow:0 1px 3px rgba(0,0,0,.1);--nav-active-bg:#e0f2fe}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);padding-bottom:84px;transition:background .3s,color .3s; word-break: break-word; overflow-wrap: anywhere;}
 
@@ -60,7 +59,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .btn:active{opacity:.8}.btn-sm{min-height:36px;padding:6px 10px;font-size:12px}
 .btn-primary{background:var(--primary);color:#fff}.btn-success{background:var(--success);color:#fff}.btn-danger{background:var(--danger);color:#fff}.btn-warning{background:var(--warning);color:#fff}
 .btn-outline{background:var(--card);color:var(--text);border:1px solid var(--border)}
-.card{background:var(--card);border-radius:var(--radius);padding:14px;margin-bottom:12px;border:1px solid var(--border);box-shadow:var(--shadow);transition:background .3s; word-break: break-word; overflow-wrap: anywhere; position: relative; overflow: hidden;}
+.card{background:var(--card);border-radius:var(--radius);padding:14px;margin-bottom:12px;border:1px solid var(--border);box-shadow:var(--shadow);transition:background .3s; word-break: break-word; overflow-wrap: anywhere;}
 .card.low-stock{border-color:#fca5a5;background-color:#fef2f2}
 .card.paid{border-color:#86efac;background-color:#f0fdf4}
 .card.stopped{border-color:#fca5a5;background-color:#fef2f2}
@@ -68,12 +67,12 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 [data-theme="dark"] .card.paid{border-color:#22c55e;background-color:rgba(34,197,94,0.1)}
 
 /* Стили для карточки заказа */
-.order-header{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:12px; z-index:1; position: relative;}
+.order-header{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:12px;}
 .order-status-box{text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:8px;}
-.order-items-wrapper{background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:12px; z-index:1; position: relative;}
+.order-items-wrapper{background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:12px;}
 .order-item-row{display:flex; justify-content:space-between; font-size:13px; border-bottom:1px dashed var(--border); padding:10px 0; gap:10px; flex-wrap:wrap;}
 .order-item-row:last-child{border-bottom:none; padding-bottom:0;}
-.order-footer{display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:12px; z-index:1; position: relative;}
+.order-footer{display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:12px;}
 
 .item-title{font-size:16px;font-weight:700;margin:0 0 4px}
 .item-meta{font-size:13px;color:var(--muted)}
@@ -114,52 +113,18 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .calc-row input[type="number"] { width: 80px; }
 .calc-row .btn { padding: 4px 8px; min-height: 32px; }
 
-/* === СТИЛИ ДЛЯ ТЕМЫ ДИНАМО === */
-[data-theme="dynamo"] header { background: linear-gradient(135deg, #002e6d, #0047ab); }
-[data-theme="dynamo"] .logo-wrapper img { display: none; }
-[data-theme="dynamo"] .dynamo-logo { display: block !important; height: 32px; }
-.dynamo-logo { display: none; fill: #fff; }
-[data-theme="dynamo"] .card { background: #fff; color: #002e6d; border-color: #cbd5e1; }
-[data-theme="dynamo"] .card::before {
-    content: ''; position: absolute; right: -20px; bottom: -20px; width: 120px; height: 120px;
-    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="rgba(0,46,109,0.05)" stroke-width="8"/><text x="50" y="65" font-size="50" text-anchor="middle" fill="rgba(0,46,109,0.05)" font-family="Arial" font-weight="bold">Д</text></svg>');
-    background-repeat: no-repeat; opacity: 0.8; pointer-events: none; z-index: 0;
-}
-[data-theme="dynamo"] .order-items-wrapper { background: #f0f9ff; border-color: #bae6fd; }
-[data-theme="dynamo"] .st-issued { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
-[data-theme="dynamo"] .st-new { background: #fef3c7; color: #92400e; }
-[data-theme="dynamo"] .st-inwork { background: #dbeafe; color: #1e40af; }
-[data-theme="dynamo"] .filter-panel { background: #f0f9ff; border-color: #bae6fd; }
-[data-theme="dynamo"] .bottom-nav { background: #002e6d; border-color: #0047ab; }
-[data-theme="dynamo"] .nav-btn { color: #93c5fd; }
-[data-theme="dynamo"] .nav-btn.active { color: #fff; background: #0047ab; }
-[data-theme="dynamo"] .btn-primary { background: #0047ab; }
-[data-theme="dynamo"] .btn-outline { background: #fff; border-color: #0047ab; color: #0047ab; }
-[data-theme="dynamo"] .btn-outline:hover { background: #e0f2fe; }
-[data-theme="dynamo"] .badge { background: #0047ab; color: #fff; }
-
-/* Анимация льва */
-@keyframes lion-bounce {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-4px) rotate(5deg); }
-}
-.lion-icon { height: 24px; margin-left: 8px; display: inline-block; animation: lion-bounce 2s infinite ease-in-out; vertical-align: middle; }
-[data-theme="dynamo"] #appLoading { background: #002e6d; }
-[data-theme="dynamo"] .splash-logo span { color: #fff; }
-[data-theme="dynamo"] .splash-logo { color: #0047ab; }
-
 </style>
 </head>
 <body>
 
 <div id="appLoading">
-  <div class="cmyk-loader" id="cmykLoader">
+  <div class="cmyk-loader">
     <div class="cmyk-dot dot-1"></div>
     <div class="cmyk-dot dot-2"></div>
     <div class="cmyk-dot dot-3"></div>
     <div class="cmyk-dot dot-4"></div>
   </div>
-  <div class="splash-logo" id="splashLogo">
+  <div class="splash-logo">
     DYNAMIC<span>PRINT</span>
   </div>
   <div class="splash-sub">Система управления</div>
@@ -179,17 +144,14 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 <header id="mainHeader" class="hidden">
   <div class="header-top">
     <div class="header-left">
-      <div class="logo-wrapper">
-        <img src="logo.png" alt="Logo" class="header-logo" onerror="this.style.display='none'">
-        <svg class="dynamo-logo" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="50" cy="50" r="48" fill="#0047ab" stroke="#fff" stroke-width="4"/>
-          <text x="50" y="70" font-size="60" text-anchor="middle" fill="#fff" font-family="Arial" font-weight="bold">Д</text>
-        </svg>
+      <!-- Обработчик клика для пасхалки -->
+      <div class="logo-wrapper" onclick="handleLogoClick()">
+        <img src="logo.png" alt="Logo" class="header-logo" id="headerLogoImg" onerror="this.style.display='none'">
       </div>
-      <h1>Dynamic Print · CRM <img src="https://upload.wikimedia.org/wikipedia/ru/thumb/1/1a/Lev_Yashin_1980.jpg/80px-Lev_Yashin_1980.jpg" class="lion-icon" alt="Лев Яшин"></h1>
+      <h1>Dynamic Print · CRM</h1>
     </div>
     <div class="header-actions">
-      <button class="theme-btn" id="themeToggleBtn" onclick="cycleTheme()">🌙</button>
+      <button class="theme-btn" id="themeToggleBtn" onclick="toggleTheme()">🌙</button>
       <button class="logout-btn" onclick="logout()">Выйти</button>
     </div>
   </div>
@@ -579,6 +541,7 @@ const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
+const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [] };
 let draftOrderItems = [];
@@ -588,30 +551,62 @@ let calcItems = [];
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
 
+// Переменные для пасхалки
+let logoClickCount = 0;
+let logoTimer = null;
+
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
   document.documentElement.setAttribute('data-theme', saved);
-  updateThemeBtn(saved);
+  document.getElementById('themeToggleBtn').textContent = saved === 'dark' ? '☀️' : '🌙';
 }
-function updateThemeBtn(theme) {
-  const btn = document.getElementById('themeToggleBtn');
-  if(theme === 'dark') btn.textContent = '🌙';
-  else if(theme === 'light') btn.textContent = '☀️';
-  else btn.textContent = '🔵'; // Динамо
-}
-function cycleTheme() {
+function toggleTheme() {
   const cur = document.documentElement.getAttribute('data-theme');
-  let next = 'dark';
-  if (cur === 'dark') next = 'light';
-  else if (cur === 'light') next = 'dynamo';
-  
+  const next = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem(THEME_KEY, next);
-  updateThemeBtn(next);
+  document.getElementById('themeToggleBtn').textContent = next === 'dark' ? '☀️' : '🌙';
 }
+
+// --- ЛОГИКА ПАСХАЛКИ С ЛОГОТИПОМ ---
+function checkLogoTimer() {
+  clearTimeout(logoTimer);
+  logoTimer = setTimeout(() => { logoClickCount = 0; }, 2000); // Сброс через 2 секунды
+}
+
+function handleLogoClick() {
+  logoClickCount++;
+  checkLogoTimer();
+  
+  if (logoClickCount >= 5) {
+    toggleDynamoLogo();
+    logoClickCount = 0;
+    clearTimeout(logoTimer);
+  }
+}
+
+function toggleDynamoLogo() {
+  const currentSrc = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true';
+  const newState = !currentSrc;
+  localStorage.setItem(LOGO_EASTER_EGG_KEY, newState);
+  applyLogoSrc();
+}
+
+function applyLogoSrc() {
+  const isDynamo = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true';
+  const logoEl = document.getElementById('headerLogoImg');
+  if (logoEl) {
+    logoEl.src = isDynamo ? 'FC_Dynamo_Moscow_Logo.png' : 'logo.png';
+    if (isDynamo) logoEl.style.filter = 'drop-shadow(0 0 4px rgba(255,255,255,0.5))';
+    else logoEl.style.filter = 'none';
+  }
+}
+// -----------------------------------
+
 initTheme();
+applyLogoSrc();
 
 function maskDate(input) {
   let val = input.value.replace(/\D/g, '');
