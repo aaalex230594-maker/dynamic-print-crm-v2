@@ -517,7 +517,6 @@ let state = { user: null, staffList: [], orders: [], materials: [], clients: [],
 let draftOrderItems = [];
 let selectedOrders = [];
 
-// Переменные для графиков
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
 
@@ -734,7 +733,6 @@ function switchTab(tab) {
   });
   if (tab === 'analytics') {
       renderAnalytics();
-      // Небольшой таймаут нужен, чтобы графики корректно отрисовались после появления блока на экране
       setTimeout(() => {
           if(chartManagersInstance) chartManagersInstance.resize();
           if(chartStatusesInstance) chartStatusesInstance.resize();
@@ -928,7 +926,7 @@ function renderOrders() {
               if (item.status === 'post' && (isProd || isManager)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
               }
-              if (item.status === 'ready' && isManager) {
+              if (item.status === 'ready' && (isProd || isManager)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'issued')">Отдан</button>`;
               }
           } 
@@ -942,7 +940,7 @@ function renderOrders() {
               if (item.status === 'post' && (isProd || isManager)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
               }
-              if (item.status === 'ready' && isManager) {
+              if (item.status === 'ready' && (isProd || isManager)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'issued')">Отдан</button>`;
               }
           }
@@ -1181,13 +1179,11 @@ function renderAnalytics() {
       managerStats[o.manager].debt += sum;
     }
 
-    // Считаем статусы
     if (statusCounts[o.status] !== undefined) statusCounts[o.status]++;
   });
 
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
 
-  // Формируем HTML
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
       <div class="card" style="text-align:center; margin:0;">
@@ -1208,7 +1204,6 @@ function renderAnalytics() {
       </div>
     </div>
 
-    <!-- Блок с графиками -->
     <div class="row-2" style="margin-bottom:12px; grid-template-columns: 1fr; gap: 12px;">
       <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;">
         <h3 style="margin-top:0; font-size:16px;">Выручка и долги по менеджерам</h3>
@@ -1250,16 +1245,13 @@ function renderAnalytics() {
     </div>
   `;
 
-  // --- Рендеринг графиков через Chart.js ---
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   const textColor = isDark ? '#f8fafc' : '#111827';
   const gridColor = isDark ? '#334155' : '#e5e7eb';
 
-  // Уничтожаем старые графики, чтобы не накладывались
   if (chartManagersInstance) chartManagersInstance.destroy();
   if (chartStatusesInstance) chartStatusesInstance.destroy();
 
-  // 1. Гистограмма по менеджерам
   const ctxManagers = document.getElementById('managerChart').getContext('2d');
   const mgrLabels = sortedManagers.map(m => m[0]);
   const mgrRevenue = sortedManagers.map(m => m[1].revenue);
@@ -1297,7 +1289,6 @@ function renderAnalytics() {
     }
   });
 
-  // 2. Круговая диаграмма статусов
   const ctxStatuses = document.getElementById('statusChart').getContext('2d');
   const stLabels = [];
   const stData = [];
@@ -1457,7 +1448,7 @@ function renderDraftItems() {
     
     let stOptions = '';
     Object.entries(stTranslate).forEach(([k,v]) => {
-      // Производству запрещаем ставить статусы "Согласование" и "В работу" (если они не текущие)
+      // Производству запрещаем ставить статусы "Согласование" и "В работу"
       const disabled = (isProdOnly && (k === 'new' || k === 'in_queue') && item.status !== k) ? 'disabled' : '';
       stOptions += `<option value="${k}" ${k===item.status?'selected':''} ${disabled}>${v}</option>`;
     });
@@ -1579,6 +1570,30 @@ async function saveOrder() {
   for (let i = 0; i < draftOrderItems.length; i++) {
     if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
   }
+
+  // ВАЛИДАЦИЯ ОСТАТКОВ ПЕРЕД СОХРАНЕНИЕМ
+  for (let i = 0; i < draftOrderItems.length; i++) {
+    const item = draftOrderItems[i];
+    if (item.material_id && Number(item.spent_sheets) > 0) {
+        const mat = state.materials.find(m => m.id === item.material_id);
+        if (mat) {
+            let availableQty = Number(mat.qty);
+            if (id) {
+                const oldOrder = state.orders.find(o => o.id === id);
+                if (oldOrder) {
+                    const oldItem = (oldOrder.order_items || []).find(oi => oi.seq === item.seq);
+                    if (oldItem && oldItem.paper_deducted) {
+                        availableQty += Number(oldItem.spent_sheets);
+                    }
+                }
+            }
+            
+            if (availableQty < Number(item.spent_sheets)) {
+                return alert(`Ошибка: Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0, чтобы не списывать.`);
+            }
+        }
+    }
+  }
   
   const rawDate = document.getElementById('ordDueDate').value.trim();
   const rawTime = document.getElementById('ordDueTime').value.trim();
@@ -1676,6 +1691,21 @@ async function saveOrder() {
     if (id) {
       const { error: delErr } = await db.from('order_items').delete().eq('order_id', id);
       if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
+    }
+
+    const statusesToDeduct = ['in_work', 'post', 'ready', 'issued'];
+    for (let item of draftOrderItems) {
+        if (item.material_id && Number(item.spent_sheets) > 0 && !item.paper_deducted && statusesToDeduct.includes(item.status)) {
+            const mat = state.materials.find(m => m.id === item.material_id);
+            if (mat) {
+                const newQty = Number(mat.qty) - Number(item.spent_sheets);
+                await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
+                await db.from('stock_logs').insert([{
+                    material_id: mat.id, material_name: mat.name, order_id: orderId, order_number: orderNum, qty: item.spent_sheets, author_name: state.user.name, unit: mat.unit || 'лист'
+                }]);
+                item.paper_deducted = true;
+            }
+        }
     }
     
     const itemsToInsert = draftOrderItems.map((item, index) => ({ 
@@ -2192,12 +2222,11 @@ async function saveItem() {
   if (!data.name) return alert('Введите название');
   
   if (id) { 
-    // При редактировании мы не трогаем qty (остаток), меняем только характеристики
     const { error } = await db.from('materials').update(data).eq('id', id); 
     if(error) return alert(error.message); 
   }
   else { 
-    data.qty = 0; // При создании нового материала остаток всегда 0
+    data.qty = 0; 
     const { error } = await db.from('materials').insert([data]); 
     if(error) return alert(error.message); 
   }
@@ -2213,7 +2242,6 @@ function openInventoryModal(id) {
   document.getElementById('invNewQty').value = m.qty;
   document.getElementById('invAddQty').value = '';
   
-  // Сбрасываем режим на "Факт"
   document.querySelector('input[name="invMode"][value="actual"]').checked = true;
   toggleInvMode();
   
@@ -2254,7 +2282,7 @@ async function saveInventory() {
 
   if (addQty === 0) {
       closeModal('inventoryModal');
-      return; // Если разницы нет, просто закрываем
+      return; 
   }
   
   await db.from('materials').update({ qty: newQty }).eq('id', id);
