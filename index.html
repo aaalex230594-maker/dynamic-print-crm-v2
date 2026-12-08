@@ -87,7 +87,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 @media (min-width: 1024px) {
     .bottom-nav { max-width: 1100px; margin: 0 auto; border-radius: 14px 14px 0 0; border: 1px solid var(--border); border-bottom: none; }
 }
-.nav-btn{background:none;border:none;padding:10px 2px;font-size:10px;font-weight:600;color:var(--muted);cursor:pointer;min-height:58px;transition:background .2s}
+.nav-btn{background:none;border:none;padding:10px 2px;font-size:10px;font-weight:600;color:var(--muted);cursor:pointer;min-height:58px;transition:background .2s; text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center;}
 .nav-btn.active{color:var(--primary);background:var(--nav-active-bg)}
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
 .modal-backdrop.open{display:flex}
@@ -122,6 +122,19 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .service-item:last-child { border-bottom: none; }
 .service-info { display: flex; flex-direction: column; gap: 4px; }
 .service-price { font-weight: bold; color: var(--primary); }
+
+/* Кнопка обновления */
+.float-refresh {
+    position: fixed; bottom: 80px; right: 20px; z-index: 50;
+    width: 48px; height: 48px; border-radius: 50%;
+    background: var(--primary); color: white; border: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: transform 0.2s;
+}
+.float-refresh:hover { transform: scale(1.1); }
+.float-refresh.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { 100% { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -343,13 +356,15 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   </section>
 </div>
 
+<button class="float-refresh hidden" id="btnFloatRefresh" onclick="manualRefresh()" title="Обновить данные">🔄</button>
+
 <nav class="bottom-nav hidden" id="mainNav" style="display:grid">
-  <button class="nav-btn active" id="nav-orders" onclick="switchTab('orders')">📄 Заказы</button>
-  <button class="nav-btn" id="nav-stock" onclick="switchTab('stock')">📦 Склад</button>
-  <button class="nav-btn hidden" id="nav-calc" onclick="switchTab('calc')">🧮 Калькулятор</button>
-  <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">📊 Аналитика</button>
-  <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 Журнал</button>
-  <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
+  <a class="nav-btn active" id="nav-orders" href="#orders">📄 Заказы</a>
+  <a class="nav-btn" id="nav-stock" href="#stock">📦 Склад</a>
+  <a class="nav-btn hidden" id="nav-calc" href="#calc">🧮 Калькулятор</a>
+  <a class="nav-btn" id="nav-analytics" href="#analytics">📊 Аналитика</a>
+  <a class="nav-btn hidden" id="nav-history" href="#history">📜 Журнал</a>
+  <a class="nav-btn" id="nav-settings" href="#settings">⚙️ Настройки</a>
 </nav>
 
 <div id="bulkActionsBar" class="hidden">
@@ -598,6 +613,10 @@ let chartStatusesInstance = null;
 let logoClickCount = 0;
 let logoTimer = null;
 
+// Переменные для обновления
+let refreshInterval;
+let isRefreshing = false;
+
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 
 // --- ЛОГОТИПЫ ---
@@ -784,6 +803,7 @@ async function handleLoginSuccess(email) {
   
   document.getElementById('mainHeader').classList.remove('hidden');
   document.getElementById('mainContainer').classList.remove('hidden');
+  document.getElementById('btnFloatRefresh').classList.remove('hidden');
   const nav = document.getElementById('mainNav');
   nav.classList.remove('hidden');
   
@@ -814,9 +834,48 @@ async function handleLoginSuccess(email) {
   else staffForm.classList.add('hidden');
 
   await loadAllData();
+
+  // Восстановление активной вкладки при загрузке/открытии в новой вкладке
+  const initialTab = window.location.hash.replace('#', '') || 'orders';
+  switchTab(initialTab);
+
+  // Запуск автообновления
+  startAutoRefresh();
 }
 
-async function logout() { await db.auth.signOut(); location.reload(); }
+async function logout() { 
+  clearInterval(refreshInterval);
+  await db.auth.signOut(); 
+  location.reload(); 
+}
+
+// --- АВТООБНОВЛЕНИЕ ---
+function startAutoRefresh() {
+  if (refreshInterval) clearInterval(refreshInterval);
+  refreshInterval = setInterval(() => {
+    // Обновляем только если пользователь вошел, и не открыто ни одной модалки
+    if (state.user && !document.querySelector('.modal-backdrop.open')) {
+      loadAllData(true);
+    }
+  }, 30000); // каждые 30 секунд
+}
+
+async function manualRefresh() {
+  if (isRefreshing) return;
+  isRefreshing = true;
+  const btn = document.getElementById('btnFloatRefresh');
+  btn.classList.add('spinning');
+  
+  const scrollY = window.scrollY;
+  await loadAllData(true);
+  window.scrollTo(0, scrollY);
+  
+  setTimeout(() => {
+    btn.classList.remove('spinning');
+    isRefreshing = false;
+  }, 500);
+}
+// -----------------------
 
 async function loadAllData(silent = false) {
   try {
@@ -856,15 +915,28 @@ async function loadAllData(silent = false) {
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
   } catch (err) {
-    alert('Ошибка загрузки данных: ' + err.message);
+    if(!silent) alert('Ошибка загрузки данных: ' + err.message);
   }
 }
 
-function switchTab(tab) {
+// --- РОУТИНГ (ХЭШИ) ---
+window.addEventListener('hashchange', () => {
+  const tab = window.location.hash.replace('#', '') || 'orders';
+  switchTab(tab, false); // false = не обновлять URL хэш еще раз
+});
+
+function switchTab(tab, updateHash = true) {
   ['orders', 'stock', 'history', 'settings', 'analytics', 'calc'].forEach(t => {
-    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
-    document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
+    const tabEl = document.getElementById(`tab-${t}`);
+    const navEl = document.getElementById(`nav-${t}`);
+    if (tabEl) tabEl.classList.toggle('hidden', t !== tab);
+    if (navEl) navEl.classList.toggle('active', t === tab);
   });
+  
+  if (updateHash && window.location.hash !== '#' + tab) {
+    history.pushState(null, null, '#' + tab);
+  }
+
   if (tab === 'analytics') {
       renderAnalytics();
       setTimeout(() => {
@@ -879,6 +951,7 @@ function switchTab(tab) {
     else switchJournalTab('stock');
   }
 }
+// -----------------------
 
 /* --- ЛОГИКА КАЛЬКУЛЯТОРА И СПРАВОЧНИКА --- */
 function renderServicesList() {
