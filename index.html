@@ -1193,7 +1193,7 @@ function renderOrders() {
   
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
   const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
-  const isProdOnly = state.user.role === 'production';
+  const isBoss = ['admin', 'boss'].includes(state.user.role);
 
   list.innerHTML = filtered.map(o => {
     const items = o.order_items || [];
@@ -1231,38 +1231,41 @@ function renderOrders() {
       if (item.status === 'stop') {
           itemActions += `<button class="btn btn-primary btn-sm" onclick="toggleItemStop('${item.id}', '${o.id}')">Снять стоп</button>`;
       } else {
-          if (item.status === 'new' && isManager) {
-              itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`;
-          }
-          
           if (item.item_type === 'sub') {
               if (item.status === 'in_queue' && item.is_delivered) {
-                  itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
+                  if (isProd || isBoss) {
+                      itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
+                  }
+                  if (isManager || isProd || isBoss) {
+                      itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
+                  }
+              }
+              if (item.status === 'post' && (isProd || isBoss)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
               }
-              if (item.status === 'post' && (isProd || isManager)) {
-                  itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
-              }
-              if (item.status === 'ready' && (isProd || isManager)) {
+              if (item.status === 'ready' && (isManager || isProd || isBoss)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'issued')">Отдан</button>`;
               }
           } 
           else {
-              if (item.status === 'in_queue' && isProd) {
+              if (item.status === 'new' && (isManager || isBoss)) {
+                  itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`;
+              }
+              if (item.status === 'in_queue' && (isProd || isBoss)) {
                   itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_work')">В печать</button>`;
               }
-              if (item.status === 'in_work' && isProd) {
+              if (item.status === 'in_work' && (isProd || isBoss)) {
                   itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'post')">Постобработка</button>`;
               }
-              if (item.status === 'post' && (isProd || isManager)) {
+              if (item.status === 'post' && (isProd || isBoss)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Готов</button>`;
               }
-              if (item.status === 'ready' && (isProd || isManager)) {
+              if (item.status === 'ready' && (isManager || isProd || isBoss)) {
                   itemActions += `<button class="btn btn-success btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'issued')">Отдан</button>`;
               }
           }
           
-          if (item.status === 'issued' && isManager) {
+          if (item.status === 'issued' && (isManager || isBoss)) {
               itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Вернуть</button>`;
           }
           
@@ -1757,22 +1760,39 @@ function addOrderItemBlock() {
 
 function renderDraftItems() {
   const container = document.getElementById('orderItemsContainer');
-  const isProdOnly = state.user.role === 'production';
+  
+  const isBoss = ['admin', 'boss'].includes(state.user.role);
+  const isManager = state.user.role === 'manager';
+  const isProd = state.user.role === 'production';
+
+  let allowedStatuses = [];
+  if (isBoss) allowedStatuses = ['new', 'in_queue', 'in_work', 'post', 'ready', 'issued', 'stop'];
+  else if (isManager) allowedStatuses = ['new', 'in_queue', 'ready', 'issued', 'stop'];
+  else if (isProd) allowedStatuses = ['in_work', 'post', 'ready', 'issued', 'stop'];
 
   container.innerHTML = draftOrderItems.map((item, idx) => {
     const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
     
     let stOptions = '';
     Object.entries(stTranslate).forEach(([k,v]) => {
-      const disabled = (isProdOnly && (k === 'new' || k === 'in_queue') && item.status !== k) ? 'disabled' : '';
-      stOptions += `<option value="${k}" ${k===item.status?'selected':''} ${disabled}>${v}</option>`;
+      let disabled = !allowedStatuses.includes(k);
+      if (item.item_type === 'sub' && !item.is_delivered) {
+          if (['post', 'ready', 'issued'].includes(k)) disabled = true;
+      }
+      stOptions += `<option value="${k}" ${k===item.status?'selected':''} ${disabled ? 'disabled' : ''}>${v}</option>`;
     });
 
     const isFixed = !!item.is_fixed_sum;
     const currentSum = isFixed ? (item.sum || 0) : ((item.qty || 0) * (item.price || 0));
 
     return `<div class="item-block">
-      <div class="item-block-header"><span>Позиция ${idx + 1}</span><div style="display:flex;gap:6px"><select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select><button class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button></div></div>
+      <div class="item-block-header">
+        <span>Позиция ${idx + 1}</span>
+        <div style="display:flex;gap:6px">
+          <select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select>
+          <button class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button>
+        </div>
+      </div>
       
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0">
@@ -1807,6 +1827,13 @@ function renderDraftItems() {
         <label style="font-size:11px;color:var(--muted)">Материал</label>
         <select onchange="updateDraftItem(${idx}, 'material_id', this.value)">${matOptions}</select>
         ${!item.material_id ? `<input type="text" placeholder="Или введите материал вручную" value="${item.material_manual||''}" style="margin-top:6px" oninput="updateDraftItem(${idx}, 'material_manual', this.value)" />` : ''}
+        
+        ${item.item_type === 'sub' ? `
+          <label style="font-size:12px;color:var(--text); display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:8px; background:rgba(255,255,255,0.05); padding:8px; border-radius:6px;">
+            <input type="checkbox" ${item.is_delivered?'checked':''} onchange="updateDraftItem(${idx}, 'is_delivered', this.checked)" style="width:16px; height:16px;"> 
+            <b>Привезли заказ (Переразмещение)</b>
+          </label>
+        ` : ''}
       </div>
 
       <div class="row-2" style="margin-bottom:8px">
@@ -1861,13 +1888,16 @@ function updateDraftItem(idx, field, val) {
   draftOrderItems[idx][field] = val;
 
   if (field === 'material_id') { draftOrderItems[idx].material_manual = ''; renderDraftItems(); return; }
+  if (field === 'is_delivered' || field === 'item_type') { 
+    if (field === 'item_type' && val !== 'sub') { draftOrderItems[idx].is_delivered = false; }
+    renderDraftItems(); 
+    return; 
+  }
 
   if (field === 'is_fixed_sum') {
     if (val) {
-      // Если включили фикс. сумму, переносим текущую рассчитанную сумму в поле ввода
       draftOrderItems[idx].sum = (draftOrderItems[idx].qty || 0) * (draftOrderItems[idx].price || 0);
     } else {
-      // Если выключили, пересчитываем цену из введенной фикс. суммы
       draftOrderItems[idx].price = draftOrderItems[idx].qty > 0 ? Number(((draftOrderItems[idx].sum || 0) / draftOrderItems[idx].qty).toFixed(2)) : 0;
     }
     renderDraftItems();
@@ -1914,8 +1944,14 @@ async function saveOrder() {
   }
 
   for (let i = 0; i < draftOrderItems.length; i++) {
-    if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
-    if (draftOrderItems[i].is_fixed_sum && (!draftOrderItems[i].qty || draftOrderItems[i].qty <= 0)) {
+    const item = draftOrderItems[i];
+    if (!item.item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
+    
+    if (item.item_type === 'sub' && !item.is_delivered && ['post', 'ready', 'issued'].includes(item.status)) {
+      return alert(`Ошибка в позиции ${i+1} (${item.item_name}): Нельзя ставить статус "${stTranslate[item.status]}", пока не отмечено "Привезли".`);
+    }
+    
+    if (item.is_fixed_sum && (!item.qty || item.qty <= 0)) {
       return alert(`В позиции ${i+1} указана фиксированная сумма, но тираж равен 0. Укажите тираж (например, 1 шт).`);
     }
   }
@@ -2122,6 +2158,11 @@ async function changeItemStatus(itemId, orderId, newStatus) {
   if (!order) return;
   const item = order.order_items.find(i => i.id === itemId);
   if (!item) return;
+
+  // Валидация переразмещения
+  if (item.item_type === 'sub' && !item.is_delivered && ['post', 'ready', 'issued'].includes(newStatus)) {
+      return alert('Ошибка: Сначала отметьте "Привезли", чтобы сменить статус.');
+  }
 
   let updateData = { status: newStatus };
 
