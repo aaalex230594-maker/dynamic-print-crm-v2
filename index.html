@@ -37,8 +37,9 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .login-box h2{margin-top:0;color:var(--text);font-size:22px}
 .login-box input,.login-box select{margin-bottom:15px;padding:12px;font-size:16px;background:var(--input-bg);color:var(--text);border:1px solid var(--border);border-radius:10px;width:100%}
 .login-box button{width:100%;padding:14px;font-size:16px;font-weight:bold;background:#dc2626;color:#fff;border:none;border-radius:10px;cursor:pointer}
-.logo-wrapper{display:inline-block;transition:transform .3s ease;cursor:pointer}
-.logo-wrapper:hover{transform:scale(1.05);animation:cmyk-glow 2s infinite linear}
+.logo-wrapper{display:inline-block;transition:transform .3s ease;cursor:pointer; animation: cmyk-glow 2s infinite linear;}
+.logo-wrapper.glow-off{animation: none !important; filter: none !important;}
+.logo-wrapper:hover{transform:scale(1.05)}
 @keyframes cmyk-glow{0%{filter:drop-shadow(0 0 6px #00AEEF)}25%{filter:drop-shadow(0 0 6px #EC008C)}50%{filter:drop-shadow(0 0 6px #FFF200)}75%{filter:drop-shadow(0 0 6px #231F20)}100%{filter:drop-shadow(0 0 6px #00AEEF)}}
 .login-logo{height:60px;margin-bottom:10px; background: white; border-radius: 8px; padding: 4px;}
 .header-logo{height:32px; background: white; border-radius: 6px; padding: 2px;}
@@ -154,7 +155,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <div id="loginScreen">
   <div class="login-box">
-    <div class="logo-wrapper"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'"></div>
+    <div class="logo-wrapper" id="loginLogoWrapper" onclick="toggleLogoGlow()"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'"></div>
     <h2 style="margin-top:0">Вход в систему</h2>
     <select id="loginUserSelect"><option value="">Загрузка...</option></select>
     <input type="password" id="loginPassword" placeholder="Пароль" />
@@ -166,9 +167,9 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 <header id="mainHeader" class="hidden">
   <div class="header-top">
     <div class="header-left">
-      <!-- Обработчик клика для пасхалки -->
-      <div class="logo-wrapper" onclick="handleLogoClick()">
-        <img src="logo.png" alt="Logo" class="header-logo" id="headerLogoImg" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'">
+      <!-- Обработчик клика для свечения -->
+      <div class="logo-wrapper" id="headerLogoWrapper" onclick="toggleLogoGlow()">
+        <img src="logo.png" alt="Logo" class="header-logo" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'">
       </div>
       <h1>Dynamic Print · CRM</h1>
     </div>
@@ -599,7 +600,7 @@ const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
-const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
+const LOGO_GLOW_KEY = 'dp_logo_glow';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [] };
 let draftOrderItems = [];
@@ -608,20 +609,13 @@ let calcItems = [];
 
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
-
-// Переменные для пасхалки
-let logoClickCount = 0;
-let logoTimer = null;
+let chartItemsInstance = null; // Для диаграммы товаров
 
 // Переменные для обновления
 let refreshInterval;
 let isRefreshing = false;
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
-
-// --- ЛОГОТИПЫ ---
-const LOGO_DEFAULT = "logo.png";
-const LOGO_DYNAMO = "FC_Dynamo_Moscow_Logo.png";
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
@@ -636,43 +630,38 @@ function toggleTheme() {
   document.getElementById('themeToggleBtn').textContent = next === 'dark' ? '☀️' : '🌙';
 }
 
-// --- ЛОГИКА ПАСХАЛКИ С ЛОГОТИПОМ ---
-function checkLogoTimer() {
-  clearTimeout(logoTimer);
-  logoTimer = setTimeout(() => { logoClickCount = 0; }, 2000); // Сброс через 2 секунды
+// --- ЛОГИКА СВЕЧЕНИЯ ЛОГОТИПА ---
+function initLogoGlow() {
+  const isGlow = localStorage.getItem(LOGO_GLOW_KEY) !== 'false'; 
+  const wrappers = [document.getElementById('headerLogoWrapper'), document.getElementById('loginLogoWrapper')];
+  wrappers.forEach(w => {
+    if (w) {
+      if (!isGlow) w.classList.add('glow-off');
+      else w.classList.remove('glow-off');
+    }
+  });
 }
 
-function handleLogoClick() {
-  logoClickCount++;
-  checkLogoTimer();
+function toggleLogoGlow() {
+  const wrapper = document.getElementById('headerLogoWrapper') || document.getElementById('loginLogoWrapper');
+  if (!wrapper) return;
+  const isOff = wrapper.classList.contains('glow-off');
   
-  if (logoClickCount >= 5) {
-    toggleDynamoLogo();
-    logoClickCount = 0;
-    clearTimeout(logoTimer);
-  }
-}
-
-function toggleDynamoLogo() {
-  const currentSrc = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true';
-  const newState = !currentSrc;
-  localStorage.setItem(LOGO_EASTER_EGG_KEY, newState);
-  applyLogoSrc();
-}
-
-function applyLogoSrc() {
-  const isDynamo = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true';
-  const logoEl = document.getElementById('headerLogoImg');
-  if (logoEl) {
-    logoEl.src = isDynamo ? LOGO_DYNAMO : LOGO_DEFAULT;
-    if (isDynamo) logoEl.style.filter = 'drop-shadow(0 0 4px rgba(255,255,255,0.5))';
-    else logoEl.style.filter = 'none';
-  }
+  const newState = isOff; // Если было выключено (isOff=true), то новое состояние - включено
+  localStorage.setItem(LOGO_GLOW_KEY, newState);
+  
+  const wrappers = [document.getElementById('headerLogoWrapper'), document.getElementById('loginLogoWrapper')];
+  wrappers.forEach(w => {
+    if (w) {
+      if (newState) w.classList.remove('glow-off');
+      else w.classList.add('glow-off');
+    }
+  });
 }
 // -----------------------------------
 
 initTheme();
-applyLogoSrc();
+initLogoGlow();
 
 function maskDate(input) {
   let val = input.value.replace(/\D/g, '');
@@ -914,6 +903,11 @@ async function loadAllData(silent = false) {
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
+    
+    // Если мы на вкладке аналитики, нужно перерисовать графики при обновлении данных
+    if (!document.getElementById('tab-analytics').classList.contains('hidden')) {
+        renderAnalytics();
+    }
   } catch (err) {
     if(!silent) alert('Ошибка загрузки данных: ' + err.message);
   }
@@ -942,6 +936,7 @@ function switchTab(tab, updateHash = true) {
       setTimeout(() => {
           if(chartManagersInstance) chartManagersInstance.resize();
           if(chartStatusesInstance) chartStatusesInstance.resize();
+          if(chartItemsInstance) chartItemsInstance.resize();
       }, 100);
   }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
@@ -1556,7 +1551,7 @@ function renderAnalytics() {
   const managerStats = {}; 
   const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
   
-  // ДОБАВЛЕНО: Статистика по товарам
+  // Статистика по товарам
   const itemStats = {};
 
   filteredOrders.forEach(o => {
@@ -1593,6 +1588,7 @@ function renderAnalytics() {
 
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
   const sortedItems = Object.entries(itemStats).sort((a, b) => b[1].revenue - a[1].revenue);
+  const topItems = sortedItems.slice(0, 7); // Берем топ-7 для графика
 
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
@@ -1629,6 +1625,14 @@ function renderAnalytics() {
         </div>
       </div>
     </div>
+
+    <!-- ГРАФИК ПО ТОВАРАМ -->
+    <div class="card" style="margin-bottom:12px; height: 350px; display:flex; flex-direction:column;">
+      <h3 style="margin-top:0; font-size:16px;">Топ-7 товаров по выручке</h3>
+      <div style="flex:1; position:relative; min-height:250px;">
+        <canvas id="itemChart"></canvas>
+      </div>
+    </div>
     
     <div class="card">
       <h3 style="margin-top:0;">Финансы по менеджерам</h3>
@@ -1654,7 +1658,7 @@ function renderAnalytics() {
       </table>
     </div>
 
-    <!-- НОВЫЙ БЛОК: Статистика по товарам -->
+    <!-- ТАБЛИЦА ПО ТОВАРАМ -->
     <div class="card">
       <h3 style="margin-top:0;">Статистика по товарам (Позициям)</h3>
       <table style="width:100%; border-collapse:collapse; font-size:13px;">
@@ -1686,7 +1690,9 @@ function renderAnalytics() {
 
   if (chartManagersInstance) chartManagersInstance.destroy();
   if (chartStatusesInstance) chartStatusesInstance.destroy();
+  if (chartItemsInstance) chartItemsInstance.destroy();
 
+  // График по менеджерам
   const ctxManagers = document.getElementById('managerChart').getContext('2d');
   const mgrLabels = sortedManagers.map(m => m[0]);
   const mgrRevenue = sortedManagers.map(m => m[1].revenue);
@@ -1712,6 +1718,7 @@ function renderAnalytics() {
     }
   });
 
+  // График статусов
   const ctxStatuses = document.getElementById('statusChart').getContext('2d');
   const stLabels = [];
   const stData = [];
@@ -1733,6 +1740,34 @@ function renderAnalytics() {
       responsive: true,
       maintainAspectRatio: false,
       plugins: { legend: { position: 'right', labels: { color: textColor } } }
+    }
+  });
+
+  // ГРАФИК ПО ТОВАРАМ
+  const ctxItems = document.getElementById('itemChart').getContext('2d');
+  const itemLabels = topItems.map(i => i[0]);
+  const itemData = topItems.map(i => i[1].revenue);
+
+  chartItemsInstance = new Chart(ctxItems, {
+    type: 'bar',
+    data: {
+      labels: itemLabels,
+      datasets: [{
+        label: 'Выручка (₽)',
+        data: itemData,
+        backgroundColor: 'rgba(59, 130, 246, 0.8)',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y', // Горизонтальный график
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: textColor }, grid: { color: gridColor } },
+        y: { ticks: { color: textColor }, grid: { display: false } }
+      }
     }
   });
 }
