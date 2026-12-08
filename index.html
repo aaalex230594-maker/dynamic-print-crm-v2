@@ -1920,8 +1920,12 @@ function renderDraftItems() {
   else if (isManager) allowedStatuses = ['new', 'in_queue', 'ready', 'issued', 'stop'];
   else if (isProd) allowedStatuses = ['in_work', 'post', 'ready', 'issued', 'stop'];
 
+  // ФИЛЬТРАЦИЯ МАТЕРИАЛОВ: только Бумага, СКЛП, СКЛБ
+  const allowedCats = ['Бумага и картон', 'СКЛП', 'СКЛБ'];
+  const filteredMaterials = state.materials.filter(m => allowedCats.includes(m.category));
+
   container.innerHTML = draftOrderItems.map((item, idx) => {
-    const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
+    const matOptions = '<option value="">-- Без материала --</option>' + filteredMaterials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
     
     let stOptions = '';
     Object.entries(stTranslate).forEach(([k,v]) => {
