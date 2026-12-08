@@ -1482,6 +1482,9 @@ function renderAnalytics() {
 
   const managerStats = {}; 
   const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
+  
+  // ДОБАВЛЕНО: Статистика по товарам
+  const itemStats = {};
 
   filteredOrders.forEach(o => {
     const items = o.order_items || [];
@@ -1500,9 +1503,23 @@ function renderAnalytics() {
     }
 
     if (statusCounts[o.status] !== undefined) statusCounts[o.status]++;
+
+    // Сбор статистики по позициям
+    items.forEach(item => {
+      const name = item.item_name || 'Без названия';
+      const itemSum = Number(item.sum || (Number(item.qty) * Number(item.price)) || 0);
+      
+      if (!itemStats[name]) {
+        itemStats[name] = { qty: 0, revenue: 0, count: 0 };
+      }
+      itemStats[name].qty += Number(item.qty || 0);
+      itemStats[name].revenue += itemSum;
+      itemStats[name].count += 1;
+    });
   });
 
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
+  const sortedItems = Object.entries(itemStats).sort((a, b) => b[1].revenue - a[1].revenue);
 
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
@@ -1558,6 +1575,31 @@ function renderAnalytics() {
               <td style="padding:8px 4px; text-align:right; color:var(--success);">${stats.revenue.toLocaleString('ru-RU')} ₽</td>
               <td style="padding:8px 4px; text-align:right; color:var(--danger);">${stats.debt.toLocaleString('ru-RU')} ₽</td>
               <td style="padding:8px 4px; text-align:right;">${stats.turnover.toLocaleString('ru-RU')} ₽</td>
+            </tr>
+          `).join('') || '<tr><td colspan="4" class="empty">Нет данных</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- НОВЫЙ БЛОК: Статистика по товарам -->
+    <div class="card">
+      <h3 style="margin-top:0;">Статистика по товарам (Позициям)</h3>
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <thead>
+          <tr style="border-bottom:2px solid var(--border); text-align:left;">
+            <th style="padding:8px 4px;">Наименование</th>
+            <th style="padding:8px 4px; text-align:center;">Заказов (шт)</th>
+            <th style="padding:8px 4px; text-align:center;">Общий тираж</th>
+            <th style="padding:8px 4px; text-align:right; color:var(--primary);">Выручка</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${sortedItems.map(([name, stats]) => `
+            <tr style="border-bottom:1px solid var(--border);">
+              <td style="padding:8px 4px; font-weight:bold;">${name}</td>
+              <td style="padding:8px 4px; text-align:center;">${stats.count}</td>
+              <td style="padding:8px 4px; text-align:center;">${stats.qty.toLocaleString('ru-RU')} шт.</td>
+              <td style="padding:8px 4px; text-align:right; color:var(--primary);">${stats.revenue.toLocaleString('ru-RU')} ₽</td>
             </tr>
           `).join('') || '<tr><td colspan="4" class="empty">Нет данных</td></tr>'}
         </tbody>
@@ -1998,7 +2040,6 @@ async function saveOrder() {
     const orderData = { 
       number: orderNum, 
       client_id: clientId, 
-      manager: state.user.name, 
       due_date: dueDate, 
       due_time: rawTime || null,
       comment: document.getElementById('ordComment').value.trim() 
@@ -2010,6 +2051,9 @@ async function saveOrder() {
     if (id) { 
       const oldOrder = state.orders.find(o => o.id === id);
       
+      // ФИКС: Менеджер не меняется при редактировании
+      orderData.manager = oldOrder.manager;
+
       if (oldOrder.number !== orderData.number) logDetails.push(`Номер заказа: "${oldOrder.number}" → "${orderData.number}"`);
       if ((oldOrder.due_date || '') !== (orderData.due_date || '')) logDetails.push(`Дата сдачи: "${oldOrder.due_date || 'пусто'}" → "${orderData.due_date || 'пусто'}"`);
       
@@ -2060,6 +2104,7 @@ async function saveOrder() {
       const { error: updErr } = await db.from('orders').update(orderData).eq('id', id); 
       if (updErr) throw new Error('Ошибка обновления: ' + updErr.message);
     } else { 
+      orderData.manager = state.user.name; // Устанавливаем менеджера только при создании
       orderData.status = 'new'; 
       const { data, error: insErr } = await db.from('orders').insert([orderData]).select(); 
       if (insErr) throw new Error('Ошибка создания: ' + insErr.message);
@@ -2441,6 +2486,9 @@ function downloadAnalyticsExcel() {
     let totalDebt = 0;    
     let totalTurnover = 0; 
     const managerStats = {}; 
+    
+    // ДОБАВЛЕНО: Статистика по товарам для Экселя
+    const itemStats = {};
 
     filteredOrders.forEach(o => {
       const items = o.order_items || [];
@@ -2457,6 +2505,15 @@ function downloadAnalyticsExcel() {
         totalDebt += sum;
         managerStats[o.manager].debt += sum;
       }
+
+      items.forEach(item => {
+        const name = item.item_name || 'Без названия';
+        const itemSum = Number(item.sum || (Number(item.qty) * Number(item.price)) || 0);
+        if (!itemStats[name]) itemStats[name] = { qty: 0, revenue: 0, count: 0 };
+        itemStats[name].qty += Number(item.qty || 0);
+        itemStats[name].revenue += itemSum;
+        itemStats[name].count += 1;
+      });
     });
 
     let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
@@ -2474,6 +2531,14 @@ function downloadAnalyticsExcel() {
     const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
     sortedManagers.forEach(([mgr, stats]) => {
         csvContent += `"${mgr}";${stats.revenue};${stats.debt};${stats.turnover}\n`;
+    });
+
+    // Добавляем в CSV статистику по товарам
+    csvContent += "\nСТАТИСТИКА ПО ТОВАРАМ (ПОЗИЦИЯМ)\n";
+    csvContent += "Наименование;Заказов (шт);Общий тираж;Выручка\n";
+    const sortedItems = Object.entries(itemStats).sort((a, b) => b[1].revenue - a[1].revenue);
+    sortedItems.forEach(([name, stats]) => {
+        csvContent += `"${name}";${stats.count};${stats.qty};${stats.revenue}\n`;
     });
 
     const encodedUri = encodeURI(csvContent);
