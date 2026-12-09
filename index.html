@@ -37,9 +37,8 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .login-box h2{margin-top:0;color:var(--text);font-size:22px}
 .login-box input,.login-box select{margin-bottom:15px;padding:12px;font-size:16px;background:var(--input-bg);color:var(--text);border:1px solid var(--border);border-radius:10px;width:100%}
 .login-box button{width:100%;padding:14px;font-size:16px;font-weight:bold;background:#dc2626;color:#fff;border:none;border-radius:10px;cursor:pointer}
-.logo-wrapper{display:inline-block;transition:transform .3s ease;cursor:pointer; animation: cmyk-glow 2s infinite linear;}
-.logo-wrapper.glow-off{animation: none !important; filter: none !important;}
-.logo-wrapper:hover{transform:scale(1.05)}
+.logo-wrapper{display:inline-block;transition:transform .3s ease;cursor:pointer}
+.logo-wrapper:hover{transform:scale(1.05);animation:cmyk-glow 2s infinite linear}
 @keyframes cmyk-glow{0%{filter:drop-shadow(0 0 6px #00AEEF)}25%{filter:drop-shadow(0 0 6px #EC008C)}50%{filter:drop-shadow(0 0 6px #FFF200)}75%{filter:drop-shadow(0 0 6px #231F20)}100%{filter:drop-shadow(0 0 6px #00AEEF)}}
 .login-logo{height:60px;margin-bottom:10px; background: white; border-radius: 8px; padding: 4px;}
 .header-logo{height:32px; background: white; border-radius: 6px; padding: 2px;}
@@ -88,7 +87,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 @media (min-width: 1024px) {
     .bottom-nav { max-width: 1100px; margin: 0 auto; border-radius: 14px 14px 0 0; border: 1px solid var(--border); border-bottom: none; }
 }
-.nav-btn{background:none;border:none;padding:10px 2px;font-size:10px;font-weight:600;color:var(--muted);cursor:pointer;min-height:58px;transition:background .2s; text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center;}
+.nav-btn{background:none;border:none;padding:10px 2px;font-size:10px;font-weight:600;color:var(--muted);cursor:pointer;min-height:58px;transition:background .2s}
 .nav-btn.active{color:var(--primary);background:var(--nav-active-bg)}
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
 .modal-backdrop.open{display:flex}
@@ -123,19 +122,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .service-item:last-child { border-bottom: none; }
 .service-info { display: flex; flex-direction: column; gap: 4px; }
 .service-price { font-weight: bold; color: var(--primary); }
-
-/* Кнопка обновления */
-.float-refresh {
-    position: fixed; bottom: 80px; right: 20px; z-index: 50;
-    width: 48px; height: 48px; border-radius: 50%;
-    background: var(--primary); color: white; border: none;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center;
-    transition: transform 0.2s;
-}
-.float-refresh:hover { transform: scale(1.1); }
-.float-refresh.spinning { animation: spin 1s linear infinite; }
-@keyframes spin { 100% { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -155,7 +141,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <div id="loginScreen">
   <div class="login-box">
-    <div class="logo-wrapper" id="loginLogoWrapper" onclick="toggleLogoGlow()"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'"></div>
+    <div class="logo-wrapper"><img src="logo.png" alt="Logo" class="login-logo" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'"></div>
     <h2 style="margin-top:0">Вход в систему</h2>
     <select id="loginUserSelect"><option value="">Загрузка...</option></select>
     <input type="password" id="loginPassword" placeholder="Пароль" />
@@ -167,9 +153,9 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 <header id="mainHeader" class="hidden">
   <div class="header-top">
     <div class="header-left">
-      <!-- Обработчик клика для свечения -->
-      <div class="logo-wrapper" id="headerLogoWrapper" onclick="toggleLogoGlow()">
-        <img src="logo.png" alt="Logo" class="header-logo" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'">
+      <!-- Обработчик клика для пасхалки -->
+      <div class="logo-wrapper" onclick="handleLogoClick()">
+        <img src="logo.png" alt="Logo" class="header-logo" id="headerLogoImg" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' rx=\'20\' fill=\'%231d4ed8\'/><text x=\'50\' y=\'65\' font-size=\'50\' text-anchor=\'middle\' fill=\'%23ffffff\' font-weight=\'bold\' font-family=\'Arial\'>DP</text></svg>'">
       </div>
       <h1>Dynamic Print · CRM</h1>
     </div>
@@ -357,15 +343,13 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   </section>
 </div>
 
-<button class="float-refresh hidden" id="btnFloatRefresh" onclick="manualRefresh()" title="Обновить данные">🔄</button>
-
 <nav class="bottom-nav hidden" id="mainNav" style="display:grid">
-  <a class="nav-btn active" id="nav-orders" href="#orders">📄 Заказы</a>
-  <a class="nav-btn" id="nav-stock" href="#stock">📦 Склад</a>
-  <a class="nav-btn hidden" id="nav-calc" href="#calc">🧮 Калькулятор</a>
-  <a class="nav-btn" id="nav-analytics" href="#analytics">📊 Аналитика</a>
-  <a class="nav-btn hidden" id="nav-history" href="#history">📜 Журнал</a>
-  <a class="nav-btn" id="nav-settings" href="#settings">⚙️ Настройки</a>
+  <button class="nav-btn active" id="nav-orders" onclick="switchTab('orders')">📄 Заказы</button>
+  <button class="nav-btn" id="nav-stock" onclick="switchTab('stock')">📦 Склад</button>
+  <button class="nav-btn hidden" id="nav-calc" onclick="switchTab('calc')">🧮 Калькулятор</button>
+  <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">📊 Аналитика</button>
+  <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 Журнал</button>
+  <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
 </nav>
 
 <div id="bulkActionsBar" class="hidden">
@@ -600,7 +584,7 @@ const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
-const LOGO_GLOW_KEY = 'dp_logo_glow';
+const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [] };
 let draftOrderItems = [];
@@ -609,13 +593,16 @@ let calcItems = [];
 
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
-let chartItemsInstance = null; // Для диаграммы товаров
 
-// Переменные для обновления
-let refreshInterval;
-let isRefreshing = false;
+// Переменные для пасхалки
+let logoClickCount = 0;
+let logoTimer = null;
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
+
+// --- ЛОГОТИПЫ ---
+const LOGO_DEFAULT = "logo.png";
+const LOGO_DYNAMO = "FC_Dynamo_Moscow_Logo.png";
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
@@ -630,38 +617,43 @@ function toggleTheme() {
   document.getElementById('themeToggleBtn').textContent = next === 'dark' ? '☀️' : '🌙';
 }
 
-// --- ЛОГИКА СВЕЧЕНИЯ ЛОГОТИПА ---
-function initLogoGlow() {
-  const isGlow = localStorage.getItem(LOGO_GLOW_KEY) !== 'false'; 
-  const wrappers = [document.getElementById('headerLogoWrapper'), document.getElementById('loginLogoWrapper')];
-  wrappers.forEach(w => {
-    if (w) {
-      if (!isGlow) w.classList.add('glow-off');
-      else w.classList.remove('glow-off');
-    }
-  });
+// --- ЛОГИКА ПАСХАЛКИ С ЛОГОТИПОМ ---
+function checkLogoTimer() {
+  clearTimeout(logoTimer);
+  logoTimer = setTimeout(() => { logoClickCount = 0; }, 2000); // Сброс через 2 секунды
 }
 
-function toggleLogoGlow() {
-  const wrapper = document.getElementById('headerLogoWrapper') || document.getElementById('loginLogoWrapper');
-  if (!wrapper) return;
-  const isOff = wrapper.classList.contains('glow-off');
+function handleLogoClick() {
+  logoClickCount++;
+  checkLogoTimer();
   
-  const newState = isOff; // Если было выключено (isOff=true), то новое состояние - включено
-  localStorage.setItem(LOGO_GLOW_KEY, newState);
-  
-  const wrappers = [document.getElementById('headerLogoWrapper'), document.getElementById('loginLogoWrapper')];
-  wrappers.forEach(w => {
-    if (w) {
-      if (newState) w.classList.remove('glow-off');
-      else w.classList.add('glow-off');
-    }
-  });
+  if (logoClickCount >= 5) {
+    toggleDynamoLogo();
+    logoClickCount = 0;
+    clearTimeout(logoTimer);
+  }
+}
+
+function toggleDynamoLogo() {
+  const currentSrc = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true';
+  const newState = !currentSrc;
+  localStorage.setItem(LOGO_EASTER_EGG_KEY, newState);
+  applyLogoSrc();
+}
+
+function applyLogoSrc() {
+  const isDynamo = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true';
+  const logoEl = document.getElementById('headerLogoImg');
+  if (logoEl) {
+    logoEl.src = isDynamo ? LOGO_DYNAMO : LOGO_DEFAULT;
+    if (isDynamo) logoEl.style.filter = 'drop-shadow(0 0 4px rgba(255,255,255,0.5))';
+    else logoEl.style.filter = 'none';
+  }
 }
 // -----------------------------------
 
 initTheme();
-initLogoGlow();
+applyLogoSrc();
 
 function maskDate(input) {
   let val = input.value.replace(/\D/g, '');
@@ -792,7 +784,6 @@ async function handleLoginSuccess(email) {
   
   document.getElementById('mainHeader').classList.remove('hidden');
   document.getElementById('mainContainer').classList.remove('hidden');
-  document.getElementById('btnFloatRefresh').classList.remove('hidden');
   const nav = document.getElementById('mainNav');
   nav.classList.remove('hidden');
   
@@ -823,48 +814,9 @@ async function handleLoginSuccess(email) {
   else staffForm.classList.add('hidden');
 
   await loadAllData();
-
-  // Восстановление активной вкладки при загрузке/открытии в новой вкладке
-  const initialTab = window.location.hash.replace('#', '') || 'orders';
-  switchTab(initialTab);
-
-  // Запуск автообновления
-  startAutoRefresh();
 }
 
-async function logout() { 
-  clearInterval(refreshInterval);
-  await db.auth.signOut(); 
-  location.reload(); 
-}
-
-// --- АВТООБНОВЛЕНИЕ ---
-function startAutoRefresh() {
-  if (refreshInterval) clearInterval(refreshInterval);
-  refreshInterval = setInterval(() => {
-    // Обновляем только если пользователь вошел, и не открыто ни одной модалки
-    if (state.user && !document.querySelector('.modal-backdrop.open')) {
-      loadAllData(true);
-    }
-  }, 30000); // каждые 30 секунд
-}
-
-async function manualRefresh() {
-  if (isRefreshing) return;
-  isRefreshing = true;
-  const btn = document.getElementById('btnFloatRefresh');
-  btn.classList.add('spinning');
-  
-  const scrollY = window.scrollY;
-  await loadAllData(true);
-  window.scrollTo(0, scrollY);
-  
-  setTimeout(() => {
-    btn.classList.remove('spinning');
-    isRefreshing = false;
-  }, 500);
-}
-// -----------------------
+async function logout() { await db.auth.signOut(); location.reload(); }
 
 async function loadAllData(silent = false) {
   try {
@@ -903,40 +855,21 @@ async function loadAllData(silent = false) {
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
-    
-    // Если мы на вкладке аналитики, нужно перерисовать графики при обновлении данных
-    if (!document.getElementById('tab-analytics').classList.contains('hidden')) {
-        renderAnalytics();
-    }
   } catch (err) {
-    if(!silent) alert('Ошибка загрузки данных: ' + err.message);
+    alert('Ошибка загрузки данных: ' + err.message);
   }
 }
 
-// --- РОУТИНГ (ХЭШИ) ---
-window.addEventListener('hashchange', () => {
-  const tab = window.location.hash.replace('#', '') || 'orders';
-  switchTab(tab, false); // false = не обновлять URL хэш еще раз
-});
-
-function switchTab(tab, updateHash = true) {
+function switchTab(tab) {
   ['orders', 'stock', 'history', 'settings', 'analytics', 'calc'].forEach(t => {
-    const tabEl = document.getElementById(`tab-${t}`);
-    const navEl = document.getElementById(`nav-${t}`);
-    if (tabEl) tabEl.classList.toggle('hidden', t !== tab);
-    if (navEl) navEl.classList.toggle('active', t === tab);
+    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+    document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
   });
-  
-  if (updateHash && window.location.hash !== '#' + tab) {
-    history.pushState(null, null, '#' + tab);
-  }
-
   if (tab === 'analytics') {
       renderAnalytics();
       setTimeout(() => {
           if(chartManagersInstance) chartManagersInstance.resize();
           if(chartStatusesInstance) chartStatusesInstance.resize();
-          if(chartItemsInstance) chartItemsInstance.resize();
       }, 100);
   }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
@@ -946,7 +879,6 @@ function switchTab(tab, updateHash = true) {
     else switchJournalTab('stock');
   }
 }
-// -----------------------
 
 /* --- ЛОГИКА КАЛЬКУЛЯТОРА И СПРАВОЧНИКА --- */
 function renderServicesList() {
@@ -1372,6 +1304,7 @@ function renderOrders() {
     const commentHtml = o.comment ? `<div style="margin-top:12px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word; overflow-wrap: anywhere;"><strong>💬 Заказ:</strong> ${o.comment}</div>` : '';
 
     let orderActions = '';
+    if (isManager || isProd) orderActions += `<button class="btn btn-outline btn-sm" onclick="printOrderPDF('${o.id}')">🖨️ PDF</button>`;
     if (isManager) orderActions += `<button class="btn btn-outline btn-sm" onclick="copyOrder('${o.id}')">Копировать</button>`;
     if (isManager || isProd) orderActions += `<button class="btn btn-outline btn-sm" onclick="openOrderModal('${o.id}')">Изменить</button>`;
     if (isManager) orderActions += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="deleteOrder('${o.id}')">Удалить</button>`;
@@ -1398,7 +1331,9 @@ function renderOrders() {
         <div style="display:flex; align-items:flex-start; gap:10px;">
           ${isManager ? `<input type="checkbox" onchange="toggleOrderSelection('${o.id}')" ${isSelected ? 'checked' : ''} style="width:22px; height:22px; margin-top:4px; cursor:pointer;">` : ''}
           <div>
-            <div style="font-size:12px; color:var(--muted); font-weight:600; letter-spacing:0.5px;">№ ${o.number} · ${o.clients ? o.clients.name : 'Без клиента'}</div>
+            <div style="font-size:12px; color:var(--muted); font-weight:600; letter-spacing:0.5px;">
+              <span onclick="copyText('${o.number}')" style="cursor:pointer; text-decoration: underline dotted; color: var(--text);" title="Нажмите, чтобы скопировать номер">№ ${o.number}</span> · ${o.clients ? o.clients.name : 'Без клиента'}
+            </div>
             <h3 class="item-title" style="margin-top:4px; font-size:18px;">${o.clients ? o.clients.name : 'Заказ'}</h3>
             <div class="item-meta" style="margin-top:6px;">Сдать: <strong style="color:var(--text)">${dateStr} ${timeStr}</strong></div>
             <div class="item-meta" style="margin-top:2px;">Заведен: ${createdStr} · Менеджер: ${o.manager}</div>
@@ -1550,9 +1485,6 @@ function renderAnalytics() {
 
   const managerStats = {}; 
   const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
-  
-  // Статистика по товарам
-  const itemStats = {};
 
   filteredOrders.forEach(o => {
     const items = o.order_items || [];
@@ -1571,24 +1503,9 @@ function renderAnalytics() {
     }
 
     if (statusCounts[o.status] !== undefined) statusCounts[o.status]++;
-
-    // Сбор статистики по позициям
-    items.forEach(item => {
-      const name = item.item_name || 'Без названия';
-      const itemSum = Number(item.sum || (Number(item.qty) * Number(item.price)) || 0);
-      
-      if (!itemStats[name]) {
-        itemStats[name] = { qty: 0, revenue: 0, count: 0 };
-      }
-      itemStats[name].qty += Number(item.qty || 0);
-      itemStats[name].revenue += itemSum;
-      itemStats[name].count += 1;
-    });
   });
 
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
-  const sortedItems = Object.entries(itemStats).sort((a, b) => b[1].revenue - a[1].revenue);
-  const topItems = sortedItems.slice(0, 7); // Берем топ-7 для графика
 
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
@@ -1625,14 +1542,6 @@ function renderAnalytics() {
         </div>
       </div>
     </div>
-
-    <!-- ГРАФИК ПО ТОВАРАМ -->
-    <div class="card" style="margin-bottom:12px; height: 350px; display:flex; flex-direction:column;">
-      <h3 style="margin-top:0; font-size:16px;">Топ-7 товаров по выручке</h3>
-      <div style="flex:1; position:relative; min-height:250px;">
-        <canvas id="itemChart"></canvas>
-      </div>
-    </div>
     
     <div class="card">
       <h3 style="margin-top:0;">Финансы по менеджерам</h3>
@@ -1657,31 +1566,6 @@ function renderAnalytics() {
         </tbody>
       </table>
     </div>
-
-    <!-- ТАБЛИЦА ПО ТОВАРАМ -->
-    <div class="card">
-      <h3 style="margin-top:0;">Статистика по товарам (Позициям)</h3>
-      <table style="width:100%; border-collapse:collapse; font-size:13px;">
-        <thead>
-          <tr style="border-bottom:2px solid var(--border); text-align:left;">
-            <th style="padding:8px 4px;">Наименование</th>
-            <th style="padding:8px 4px; text-align:center;">Заказов (шт)</th>
-            <th style="padding:8px 4px; text-align:center;">Общий тираж</th>
-            <th style="padding:8px 4px; text-align:right; color:var(--primary);">Выручка</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${sortedItems.map(([name, stats]) => `
-            <tr style="border-bottom:1px solid var(--border);">
-              <td style="padding:8px 4px; font-weight:bold;">${name}</td>
-              <td style="padding:8px 4px; text-align:center;">${stats.count}</td>
-              <td style="padding:8px 4px; text-align:center;">${stats.qty.toLocaleString('ru-RU')} шт.</td>
-              <td style="padding:8px 4px; text-align:right; color:var(--primary);">${stats.revenue.toLocaleString('ru-RU')} ₽</td>
-            </tr>
-          `).join('') || '<tr><td colspan="4" class="empty">Нет данных</td></tr>'}
-        </tbody>
-      </table>
-    </div>
   `;
 
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -1690,9 +1574,7 @@ function renderAnalytics() {
 
   if (chartManagersInstance) chartManagersInstance.destroy();
   if (chartStatusesInstance) chartStatusesInstance.destroy();
-  if (chartItemsInstance) chartItemsInstance.destroy();
 
-  // График по менеджерам
   const ctxManagers = document.getElementById('managerChart').getContext('2d');
   const mgrLabels = sortedManagers.map(m => m[0]);
   const mgrRevenue = sortedManagers.map(m => m[1].revenue);
@@ -1718,7 +1600,6 @@ function renderAnalytics() {
     }
   });
 
-  // График статусов
   const ctxStatuses = document.getElementById('statusChart').getContext('2d');
   const stLabels = [];
   const stData = [];
@@ -1740,34 +1621,6 @@ function renderAnalytics() {
       responsive: true,
       maintainAspectRatio: false,
       plugins: { legend: { position: 'right', labels: { color: textColor } } }
-    }
-  });
-
-  // ГРАФИК ПО ТОВАРАМ
-  const ctxItems = document.getElementById('itemChart').getContext('2d');
-  const itemLabels = topItems.map(i => i[0]);
-  const itemData = topItems.map(i => i[1].revenue);
-
-  chartItemsInstance = new Chart(ctxItems, {
-    type: 'bar',
-    data: {
-      labels: itemLabels,
-      datasets: [{
-        label: 'Выручка (₽)',
-        data: itemData,
-        backgroundColor: 'rgba(59, 130, 246, 0.8)',
-        borderRadius: 4
-      }]
-    },
-    options: {
-      indexAxis: 'y', // Горизонтальный график
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { ticks: { color: textColor }, grid: { color: gridColor } },
-        y: { ticks: { color: textColor }, grid: { display: false } }
-      }
     }
   });
 }
@@ -1920,12 +1773,8 @@ function renderDraftItems() {
   else if (isManager) allowedStatuses = ['new', 'in_queue', 'ready', 'issued', 'stop'];
   else if (isProd) allowedStatuses = ['in_work', 'post', 'ready', 'issued', 'stop'];
 
-  // ФИЛЬТРАЦИЯ МАТЕРИАЛОВ: только Бумага, СКЛП, СКЛБ
-  const allowedCats = ['Бумага и картон', 'СКЛП', 'СКЛБ'];
-  const filteredMaterials = state.materials.filter(m => allowedCats.includes(m.category));
-
   container.innerHTML = draftOrderItems.map((item, idx) => {
-    const matOptions = '<option value="">-- Без материала --</option>' + filteredMaterials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
+    const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
     
     let stOptions = '';
     Object.entries(stTranslate).forEach(([k,v]) => {
@@ -2152,6 +2001,7 @@ async function saveOrder() {
     const orderData = { 
       number: orderNum, 
       client_id: clientId, 
+      manager: state.user.name, 
       due_date: dueDate, 
       due_time: rawTime || null,
       comment: document.getElementById('ordComment').value.trim() 
@@ -2163,9 +2013,6 @@ async function saveOrder() {
     if (id) { 
       const oldOrder = state.orders.find(o => o.id === id);
       
-      // ФИКС: Менеджер не меняется при редактировании
-      orderData.manager = oldOrder.manager;
-
       if (oldOrder.number !== orderData.number) logDetails.push(`Номер заказа: "${oldOrder.number}" → "${orderData.number}"`);
       if ((oldOrder.due_date || '') !== (orderData.due_date || '')) logDetails.push(`Дата сдачи: "${oldOrder.due_date || 'пусто'}" → "${orderData.due_date || 'пусто'}"`);
       
@@ -2216,7 +2063,6 @@ async function saveOrder() {
       const { error: updErr } = await db.from('orders').update(orderData).eq('id', id); 
       if (updErr) throw new Error('Ошибка обновления: ' + updErr.message);
     } else { 
-      orderData.manager = state.user.name; // Устанавливаем менеджера только при создании
       orderData.status = 'new'; 
       const { data, error: insErr } = await db.from('orders').insert([orderData]).select(); 
       if (insErr) throw new Error('Ошибка создания: ' + insErr.message);
@@ -2598,9 +2444,6 @@ function downloadAnalyticsExcel() {
     let totalDebt = 0;    
     let totalTurnover = 0; 
     const managerStats = {}; 
-    
-    // ДОБАВЛЕНО: Статистика по товарам для Экселя
-    const itemStats = {};
 
     filteredOrders.forEach(o => {
       const items = o.order_items || [];
@@ -2617,15 +2460,6 @@ function downloadAnalyticsExcel() {
         totalDebt += sum;
         managerStats[o.manager].debt += sum;
       }
-
-      items.forEach(item => {
-        const name = item.item_name || 'Без названия';
-        const itemSum = Number(item.sum || (Number(item.qty) * Number(item.price)) || 0);
-        if (!itemStats[name]) itemStats[name] = { qty: 0, revenue: 0, count: 0 };
-        itemStats[name].qty += Number(item.qty || 0);
-        itemStats[name].revenue += itemSum;
-        itemStats[name].count += 1;
-      });
     });
 
     let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
@@ -2643,14 +2477,6 @@ function downloadAnalyticsExcel() {
     const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
     sortedManagers.forEach(([mgr, stats]) => {
         csvContent += `"${mgr}";${stats.revenue};${stats.debt};${stats.turnover}\n`;
-    });
-
-    // Добавляем в CSV статистику по товарам
-    csvContent += "\nСТАТИСТИКА ПО ТОВАРАМ (ПОЗИЦИЯМ)\n";
-    csvContent += "Наименование;Заказов (шт);Общий тираж;Выручка\n";
-    const sortedItems = Object.entries(itemStats).sort((a, b) => b[1].revenue - a[1].revenue);
-    sortedItems.forEach(([name, stats]) => {
-        csvContent += `"${name}";${stats.count};${stats.qty};${stats.revenue}\n`;
     });
 
     const encodedUri = encodeURI(csvContent);
@@ -2995,6 +2821,102 @@ async function deleteStaff(id, name) {
 }
 
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+// --- НОВЫЕ ФУНКЦИИ ---
+
+// 1. Копирование текста в буфер обмена с красивым уведомлением
+function copyText(text) {
+    navigator.clipboard.writeText(text).then(() => {
+        const toast = document.createElement('div');
+        toast.textContent = 'Номер ' + text + ' скопирован!';
+        toast.style.cssText = 'position:fixed; bottom:100px; left:50%; transform:translateX(-50%); background:var(--success); color:white; padding:10px 20px; border-radius:10px; z-index:9999; font-weight:bold; box-shadow:0 4px 12px rgba(0,0,0,0.3); transition: opacity 0.3s;';
+        document.body.appendChild(toast);
+        setTimeout(() => {
+            toast.style.opacity = '0';
+            setTimeout(() => toast.remove(), 300);
+        }, 2000);
+    }).catch(err => {
+        alert('Не удалось скопировать: ' + err);
+    });
+}
+
+// 2. Печать бланка заказа (PDF)
+function printOrderPDF(id) {
+    const o = state.orders.find(x => x.id === id);
+    if (!o) return;
+    
+    const items = o.order_items || [];
+    const total = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
+    
+    let itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => `
+        <tr>
+            <td>${item.seq}. ${item.item_name}</td>
+            <td style="text-align:center">${item.qty} шт</td>
+            <td style="text-align:right">${item.price} ₽</td>
+            <td style="text-align:right; font-weight:bold;">${item.sum} ₽</td>
+        </tr>
+    `).join('');
+
+    const html = `
+        <html>
+        <head>
+            <title>Заказ №${o.number}</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 30px; color: #000; line-height: 1.5; }
+                h1 { font-size: 24px; margin-bottom: 5px; }
+                .header { display: flex; justify-content: space-between; margin-bottom: 20px; border-bottom: 2px solid #000; padding-bottom: 15px; }
+                .details { margin-bottom: 30px; font-size: 14px; }
+                .details strong { display: inline-block; width: 100px; }
+                table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                th, td { border: 1px solid #000; padding: 10px; text-align: left; }
+                th { background: #eee; }
+                .total { text-align: right; font-size: 22px; font-weight: bold; margin-top: 20px; border-top: 2px solid #000; padding-top: 10px; }
+                .footer { margin-top: 50px; font-size: 12px; color: #555; text-align: center; }
+            </style>
+        </head>
+        <body>
+            <div class="header">
+                <div>
+                    <h1>Бланк заказа №${o.number}</h1>
+                    <div style="font-size: 14px; color: #555;">Dynamic Print · CRM</div>
+                </div>
+                <div style="text-align: right;">
+                    <div>Дата печати: ${new Date().toLocaleDateString('ru-RU')}</div>
+                    <div>Статус: <strong>${stTranslate[o.status] || o.status}</strong></div>
+                </div>
+            </div>
+            <div class="details">
+                <div><strong>Клиент:</strong> ${o.clients ? o.clients.name : '—'} ${o.clients && o.clients.phone ? '(' + o.clients.phone + ')' : ''}</div>
+                <div><strong>Сдать:</strong> ${o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—'} ${o.due_time ? o.due_time.slice(0,5) : ''}</div>
+                <div><strong>Менеджер:</strong> ${o.manager}</div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Наименование</th>
+                        <th style="text-align:center; width: 100px;">Тираж</th>
+                        <th style="text-align:right; width: 120px;">Цена</th>
+                        <th style="text-align:right; width: 120px;">Сумма</th>
+                    </tr>
+                </thead>
+                <tbody>${itemsHtml}</tbody>
+            </table>
+            <div class="total">Итого к оплате: ${total.toLocaleString('ru-RU')} ₽</div>
+            <div class="footer">Спасибо за ваш заказ!</div>
+        </body>
+        </html>
+    `;
+
+    const win = window.open('', '_blank');
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    
+    // Небольшая задержка, чтобы стили успели прогрузиться перед вызовом печати
+    setTimeout(() => { 
+        win.print(); 
+    }, 300);
+}
 </script>
 </body>
 </html>
