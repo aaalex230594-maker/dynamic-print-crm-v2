@@ -244,7 +244,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       </div>
 
       <div class="filter-row">
-        <input type="text" id="ordSearch" placeholder="Поиск: номер, клиент, изделие, сумма..." oninput="renderOrders()" style="flex:1;" />
+        <input type="text" id="ordSearch" placeholder="Поиск: номер, клиент, изделие, сумма, комментарии..." oninput="renderOrders()" style="flex:1;" />
         <button class="btn btn-primary" id="btnAddOrder" onclick="openOrderModal()">+ Заказ</button>
       </div>
       
@@ -1074,9 +1074,18 @@ function renderOrders() {
     const cName = o.clients ? o.clients.name.toLowerCase() : '';
     if (q) {
       const items = o.order_items || []; const totalSum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
-      const matchNumber = o.number.toLowerCase().includes(q); const matchClient = cName.includes(q); const matchSum = totalSum.toString().includes(q);
+      
+      // ПОИСК: номер, клиент, сумма, изделие
+      const matchNumber = o.number.toLowerCase().includes(q); 
+      const matchClient = cName.includes(q); 
+      const matchSum = totalSum.toString().includes(q);
       const matchItem = items.some(item => (item.item_name || '').toLowerCase().includes(q));
-      if (!matchNumber && !matchClient && !matchSum && !matchItem) return false;
+      
+      // НОВЫЙ ПОИСК: комментарий к заказу и комментарии к позициям
+      const matchOrderComment = (o.comment || '').toLowerCase().includes(q);
+      const matchItemComment = items.some(item => (item.comment || '').toLowerCase().includes(q));
+
+      if (!matchNumber && !matchClient && !matchSum && !matchItem && !matchOrderComment && !matchItemComment) return false;
     }
     if (st !== 'ALL' && o.status !== st) return false;
     if (mgr !== 'ALL' && o.manager !== mgr) return false;
@@ -1349,6 +1358,14 @@ function renderAnalytics() {
         <tbody>${sortedManagers.map(([mgr, stats]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${mgr}</td><td style="padding:8px 4px; text-align:right; color:var(--success);">${stats.revenue.toLocaleString('ru-RU')} ₽</td><td style="padding:8px 4px; text-align:right; color:var(--danger);">${stats.debt.toLocaleString('ru-RU')} ₽</td><td style="padding:8px 4px; text-align:right;">${stats.turnover.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Нет данных</td></tr>'}</tbody>
       </table>
     </div>
+
+    <div class="card" style="margin-top:12px;">
+      <h3 style="margin-top:0;">Топ 7 товаров (по выручке)</h3>
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <thead><tr style="border-bottom:2px solid var(--border); text-align:left;"><th style="padding:8px 4px;">Товар</th><th style="padding:8px 4px; text-align:right;">Выручка</th></tr></thead>
+        <tbody>${sortedProducts.map(([name, revenue]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${name}</td><td style="padding:8px 4px; text-align:right; color:var(--primary); font-weight:bold;">${revenue.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
+      </table>
+    </div>
   `;
   
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -1356,16 +1373,14 @@ function renderAnalytics() {
   
   if (chartManagersInstance) chartManagersInstance.destroy();
   if (chartStatusesInstance) chartStatusesInstance.destroy();
-  if (chartProductsInstance) chartProductsInstance.destroy(); // Чистим старый график Топ-7
+  if (chartProductsInstance) chartProductsInstance.destroy(); 
 
-  // График менеджеров
   const ctxManagers = document.getElementById('managerChart').getContext('2d');
   chartManagersInstance = new Chart(ctxManagers, {
     type: 'bar', data: { labels: sortedManagers.map(m => m[0]), datasets: [ { label: 'Оплачено', data: sortedManagers.map(m => m[1].revenue), backgroundColor: '#22c55e', borderRadius: 4 }, { label: 'Долги', data: sortedManagers.map(m => m[1].debt), backgroundColor: '#ef4444', borderRadius: 4 } ] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: textColor } } }, scales: { x: { ticks: { color: textColor }, grid: { display: false } }, y: { ticks: { color: textColor }, grid: { color: gridColor } } } }
   });
 
-  // График Топ-7 товаров (Горизонтальный)
   const ctxProducts = document.getElementById('topProductsChart').getContext('2d');
   chartProductsInstance = new Chart(ctxProducts, {
     type: 'bar', 
@@ -1379,7 +1394,7 @@ function renderAnalytics() {
         }] 
     },
     options: { 
-        indexAxis: 'y', // <--- ДЕЛАЕТ ГРАФИК ГОРИЗОНТАЛЬНЫМ
+        indexAxis: 'y',
         responsive: true, 
         maintainAspectRatio: false, 
         plugins: { legend: { display: false } }, 
@@ -1390,7 +1405,6 @@ function renderAnalytics() {
     }
   });
 
-  // График статусов
   const ctxStatuses = document.getElementById('statusChart').getContext('2d');
   const colorMap = { new: '#f59e0b', in_queue: '#6366f1', in_work: '#3b82f6', post: '#f97316', ready: '#22c55e', issued: '#94a3b8', stop: '#ef4444' };
   const stLabels = []; const stData = []; const stColors = [];
