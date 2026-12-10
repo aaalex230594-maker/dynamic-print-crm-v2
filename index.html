@@ -253,6 +253,14 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         <button class="btn btn-outline btn-sm" style="flex:1" onclick="openClientsModal()" id="btnClients">👥 Клиенты</button>
         <button class="btn btn-outline btn-sm" id="btnTemplates" style="flex:1" onclick="openTemplatesModal()">📋 Шаблоны</button>
       </div>
+
+      <!-- НОВЫЙ БЛОК: Масштабирование -->
+      <div class="filter-row" style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px; justify-content: flex-end; align-items: center;">
+        <span style="font-size:12px; color:var(--muted); margin-right:8px;">Масштаб карточек:</span>
+        <button class="btn btn-sm btn-outline" onclick="setOrdersScale('1')" id="scaleBtn-1">100%</button>
+        <button class="btn btn-sm btn-outline" onclick="setOrdersScale('0.8')" id="scaleBtn-08">80%</button>
+        <button class="btn btn-sm btn-outline" onclick="setOrdersScale('0.65')" id="scaleBtn-065">65%</button>
+      </div>
     </div>
     <div id="ordersList"></div>
   </section>
@@ -622,6 +630,33 @@ const stTranslate = { new:'Согласование', in_queue:'В работу'
 const LOGO_DEFAULT = "logo.png";
 const LOGO_DYNAMO = "FC_Dynamo_Moscow_Logo.png";
 
+// --- ЛОГИКА МАСШТАБИРОВАНИЯ ---
+function setOrdersScale(scale) {
+  localStorage.setItem('crm_orders_scale', scale);
+  applyOrdersScale();
+}
+
+function applyOrdersScale() {
+  const scale = localStorage.getItem('crm_orders_scale') || '1';
+  const list = document.getElementById('ordersList');
+  if (list) list.style.zoom = scale;
+
+  ['1', '0.8', '0.65'].forEach(s => {
+    const idStr = s.replace('.', '');
+    const btn = document.getElementById('scaleBtn-' + idStr);
+    if (btn) {
+      if (s === scale) {
+        btn.classList.remove('btn-outline');
+        btn.classList.add('btn-primary');
+      } else {
+        btn.classList.remove('btn-primary');
+        btn.classList.add('btn-outline');
+      }
+    }
+  });
+}
+// -------------------------------
+
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
   document.documentElement.setAttribute('data-theme', saved);
@@ -647,7 +682,7 @@ function applyLogoSrc() {
   }
 }
 
-initTheme(); applyLogoSrc();
+initTheme(); applyLogoSrc(); applyOrdersScale();
 
 function maskDate(input) {
   let val = input.value.replace(/\D/g, '');
@@ -852,6 +887,7 @@ async function loadAllData(silent = false) {
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
+    applyOrdersScale();
   } catch (err) { alert('Ошибка загрузки данных: ' + err.message); }
 }
 
@@ -1354,9 +1390,8 @@ function renderDraftItems() {
     Object.entries(stTranslate).forEach(([k,v]) => {
       let disabled = !allowedStatuses.includes(k);
       
-      // Фикс логики для переразмещения в модалке
       if (item.item_type === 'sub') {
-          if (k === 'in_work') disabled = true; // Убираем "В печати" для переразмещения
+          if (k === 'in_work') disabled = true; 
           if (!item.is_delivered && ['post', 'ready', 'issued'].includes(k)) disabled = true;
       }
 
@@ -1422,7 +1457,6 @@ function updateDraftItem(idx, field, val) {
   if (field === 'material_id') { draftOrderItems[idx].material_manual = ''; renderDraftItems(); return; }
   if (field === 'is_delivered' || field === 'item_type') { 
     if (field === 'item_type' && val !== 'sub') { draftOrderItems[idx].is_delivered = false; }
-    // Если снимаем галочку, а статус уже "Готов" или "Постобработка", откатываем на "В работу"
     if (field === 'is_delivered' && !val && ['post', 'ready', 'issued'].includes(draftOrderItems[idx].status)) {
         draftOrderItems[idx].status = 'in_queue';
     }
@@ -1460,7 +1494,6 @@ async function saveOrder() {
     const item = draftOrderItems[i];
     if (!item.item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`);
     
-    // Жесткая валидация статусов для переразмещения
     if (item.item_type === 'sub') {
         if (item.status === 'in_work') return alert(`Ошибка в позиции ${i+1}: Для переразмещения нельзя выбрать статус "В печати".`);
         if (!item.is_delivered && ['post', 'ready', 'issued'].includes(item.status)) { return alert(`Ошибка в позиции ${i+1} (${item.item_name}): Нельзя ставить статус "${stTranslate[item.status]}", пока не отмечено "Привезли".`); }
@@ -1595,14 +1628,16 @@ async function togglePaid(id, currentStatus) {
   await db.from('orders').update({ is_paid: newStatus }).eq('id', id); 
   const o = state.orders.find(x => x.id === id);
   await db.from('journal_logs').insert([{ log_text: `Заказ №${o ? o.number : '?'} отмечен как ${newStatus ? 'ОПЛАЧЕН' : 'НЕ ОПЛАЧЕН'}`, author_name: state.user.name }]);
-  await loadAllData(); 
+  
+  const scrollY = window.scrollY;
+  await loadAllData(true); 
+  window.scrollTo(0, scrollY);
 }
 
 async function changeItemStatus(itemId, orderId, newStatus) {
   const order = state.orders.find(o => o.id === orderId); if (!order) return;
   const item = order.order_items.find(i => i.id === itemId); if (!item) return;
 
-  // Жесткая проверка
   if (item.item_type === 'sub') {
       if (newStatus === 'in_work') return alert('Ошибка: Для переразмещения нет статуса "В печати".');
       if (!item.is_delivered && ['post', 'ready', 'issued'].includes(newStatus)) { return alert('Ошибка: Сначала отметьте "Привезли", чтобы сменить статус.'); }
@@ -1682,7 +1717,10 @@ async function toggleOrderStop(orderId, currentStatus) {
       const activeItems = order.order_items.filter(i => i.status !== 'stop');
       for (const item of activeItems) { await db.from('order_items').update({ status: 'stop', prev_status: item.status }).eq('id', item.id); }
       await db.from('journal_logs').insert([{ log_text: `Заказ №${order.number}: Поставлен общий СТОП`, author_name: state.user.name }]);
+      
+      const scrollY = window.scrollY;
       await loadAllData(true);
+      window.scrollTo(0, scrollY);
   }
 }
 
