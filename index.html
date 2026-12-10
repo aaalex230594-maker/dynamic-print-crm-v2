@@ -128,6 +128,12 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .service-item:last-child { border-bottom: none; }
 .service-info { display: flex; flex-direction: column; gap: 4px; }
 .service-price { font-weight: bold; color: var(--primary); }
+
+/* Плавающая кнопка обновления */
+.floating-refresh { position: fixed; bottom: 90px; right: 20px; width: 50px; height: 50px; border-radius: 50%; background: var(--primary); color: white; border: none; box-shadow: 0 4px 12px rgba(0,0,0,0.3); font-size: 24px; cursor: pointer; z-index: 100; display: flex; align-items: center; justify-content: center; transition: transform 0.3s; }
+.floating-refresh:hover { transform: scale(1.1); }
+.floating-refresh.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { 100% { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -151,20 +157,15 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         <div class="track-logo">Dynamic Print</div>
         <div style="color:var(--muted); font-size:14px; margin-bottom:10px;">Статус вашего заказа</div>
         <div id="trackOrderNum" style="font-size:20px; font-weight:bold;">№ ...</div>
-        
         <div class="track-status" id="trackStatusText">Загрузка...</div>
-        
-        <div class="progress-bar" id="trackProgress">
-            <!-- Заполняется через JS -->
-        </div>
-
-        <div class="track-details" id="trackDetails">
-            <!-- Заполняется через JS -->
-        </div>
-        
+        <div class="progress-bar" id="trackProgress"></div>
+        <div class="track-details" id="trackDetails"></div>
         <div style="margin-top:20px; font-size:12px; color:var(--muted);">Если у вас есть вопросы, свяжитесь с вашим менеджером.</div>
     </div>
 </div>
+
+<!-- Плавающая кнопка обновления -->
+<button id="floatingRefreshBtn" class="floating-refresh" onclick="manualRefresh()" title="Обновить данные">🔄</button>
 
 <div id="loginScreen">
   <div class="login-box">
@@ -644,8 +645,10 @@ let pendingPrintOrderId = null;
 
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
+let chartProductsInstance = null; // ДЛЯ ТОП-7 ТОВАРОВ
 let logoClickCount = 0;
 let logoTimer = null;
+let autoRefreshInterval = null; // ДЛЯ АВТООБНОВЛЕНИЯ
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 const LOGO_DEFAULT = "logo.png";
@@ -674,6 +677,9 @@ function toggleTheme() {
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem(THEME_KEY, next);
   document.getElementById('themeToggleBtn').textContent = next === 'dark' ? '☀️' : '🌙';
+  if (document.getElementById('tab-analytics') && !document.getElementById('tab-analytics').classList.contains('hidden')) {
+      renderAnalytics();
+  }
 }
 
 function checkLogoTimer() { clearTimeout(logoTimer); logoTimer = setTimeout(() => { logoClickCount = 0; }, 2000); }
@@ -722,6 +728,7 @@ async function initTrackingMode(orderNum) {
     document.getElementById('mainHeader').classList.add('hidden');
     document.getElementById('mainContainer').classList.add('hidden');
     document.getElementById('mainNav').classList.add('hidden');
+    document.getElementById('floatingRefreshBtn').style.display = 'none'; // Скрываем кнопку на странице трекинга
     
     const trackScreen = document.getElementById('trackingScreen');
     trackScreen.style.display = 'flex';
@@ -837,9 +844,29 @@ async function handleLoginSuccess(email) {
   if (isBoss) staffForm.classList.remove('hidden'); else staffForm.classList.add('hidden');
 
   await loadAllData();
+
+  // ЗАПУСК АВТООБНОВЛЕНИЯ
+  if (autoRefreshInterval) clearInterval(autoRefreshInterval);
+  autoRefreshInterval = setInterval(async () => {
+      // Не обновляем, если открыто модальное окно, чтобы не сбить ввод
+      if (document.querySelector('.modal-backdrop.open')) return;
+      
+      const scrollY = window.scrollY;
+      await loadAllData(true);
+      window.scrollTo(0, scrollY);
+  }, 30000); // 30 секунд
 }
 
 async function logout() { await db.auth.signOut(); location.reload(); }
+
+async function manualRefresh() {
+    const btn = document.getElementById('floatingRefreshBtn');
+    btn.classList.add('spinning');
+    const scrollY = window.scrollY;
+    await loadAllData(true);
+    window.scrollTo(0, scrollY);
+    setTimeout(() => btn.classList.remove('spinning'), 1000);
+}
 
 async function loadAllData(silent = false) {
   try {
@@ -876,7 +903,15 @@ async function loadAllData(silent = false) {
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
     applyOrdersScale();
-  } catch (err) { alert('Ошибка загрузки данных: ' + err.message); }
+    
+    // Если открыта аналитика, обновляем её
+    if (!document.getElementById('tab-analytics').classList.contains('hidden')) {
+        renderAnalytics();
+    }
+  } catch (err) { 
+      if(!silent) alert('Ошибка загрузки данных: ' + err.message); 
+      else console.error('Ошибка тихой загрузки: ' + err.message);
+  }
 }
 
 function switchTab(tab) {
@@ -884,7 +919,7 @@ function switchTab(tab) {
     document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
     document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
   });
-  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); }, 100); }
+  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
   if (tab === 'history') { const isBoss = ['admin', 'boss'].includes(state.user.role); if (isBoss) switchJournalTab('orders'); else switchJournalTab('stock'); }
 }
@@ -1108,7 +1143,6 @@ function renderOrders() {
           } else {
               if (item.status === 'new' && (isManager || isBoss)) { itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`; }
               if (item.status === 'in_queue' && (isProd || isBoss)) { 
-                  // Логика для печатника
                   if (isBoss || state.user.is_printer) {
                       itemActions += `<button class="btn btn-primary btn-sm" onclick="handlePrintClick('${item.id}', '${o.id}')">В печать</button>`; 
                   }
@@ -1257,16 +1291,40 @@ function renderAnalytics() {
   const dateToRaw = document.getElementById('anaDateTo').value.trim();
   let dateFrom = null; if (dateFromRaw && dateFromRaw.includes('.')) { const parts = dateFromRaw.split('.'); if (parts.length === 3) dateFrom = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`; }
   let dateTo = null; if (dateToRaw && dateToRaw.includes('.')) { const parts = dateToRaw.split('.'); if (parts.length === 3) dateTo = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`; }
+  
   const filteredOrders = state.orders.filter(o => { if (!o.created_at) return false; const d = new Date(o.created_at).toLocaleDateString('en-CA'); if (dateFrom && d < dateFrom) return false; if (dateTo && d > dateTo) return false; return true; });
-  let totalOrders = filteredOrders.length; let totalRevenue = 0; let totalDebt = 0; let totalTurnover = 0; const managerStats = {}; const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
+  
+  let totalOrders = filteredOrders.length; 
+  let totalRevenue = 0; 
+  let totalDebt = 0; 
+  let totalTurnover = 0; 
+  const managerStats = {}; 
+  const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
+  const productStats = {}; // ДЛЯ ТОП-7
+
   filteredOrders.forEach(o => {
-    const items = o.order_items || []; const sum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0); totalTurnover += sum;
+    const items = o.order_items || []; 
+    const sum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0); 
+    totalTurnover += sum;
+    
     if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0, debt: 0 };
     managerStats[o.manager].turnover += sum;
-    if (o.is_paid) { totalRevenue += sum; managerStats[o.manager].revenue += sum; } else { totalDebt += sum; managerStats[o.manager].debt += sum; }
+    if (o.is_paid) { totalRevenue += sum; managerStats[o.manager].revenue += sum; } 
+    else { totalDebt += sum; managerStats[o.manager].debt += sum; }
+    
     if (statusCounts[o.status] !== undefined) statusCounts[o.status]++;
+
+    // Собираем Топ-7 товаров
+    items.forEach(item => {
+        const name = item.item_name || 'Без названия';
+        if (!productStats[name]) productStats[name] = 0;
+        productStats[name] += Number(item.sum || 0);
+    });
   });
+
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
+  const sortedProducts = Object.entries(productStats).sort((a, b) => b[1] - a[1]).slice(0, 7);
+
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
       <div class="card" style="text-align:center; margin:0;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Всего заказов</div><div style="font-size:24px;font-weight:800;">${totalOrders}</div></div>
@@ -1276,6 +1334,12 @@ function renderAnalytics() {
     </div>
     <div class="row-2" style="margin-bottom:12px; grid-template-columns: 1fr; gap: 12px;">
       <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;"><h3 style="margin-top:0; font-size:16px;">Выручка и долги по менеджерам</h3><div style="flex:1; position:relative; min-height:250px;"><canvas id="managerChart"></canvas></div></div>
+      
+      <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;">
+        <h3 style="margin-top:0; font-size:16px;">Топ 7 товаров (по выручке)</h3>
+        <div style="flex:1; position:relative; min-height:250px;"><canvas id="topProductsChart"></canvas></div>
+      </div>
+
       <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;"><h3 style="margin-top:0; font-size:16px;">Статусы заказов</h3><div style="flex:1; position:relative; min-height:250px;"><canvas id="statusChart"></canvas></div></div>
     </div>
     <div class="card">
@@ -1286,15 +1350,47 @@ function renderAnalytics() {
       </table>
     </div>
   `;
+  
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   const textColor = isDark ? '#f8fafc' : '#111827'; const gridColor = isDark ? '#334155' : '#e5e7eb';
+  
   if (chartManagersInstance) chartManagersInstance.destroy();
   if (chartStatusesInstance) chartStatusesInstance.destroy();
+  if (chartProductsInstance) chartProductsInstance.destroy(); // Чистим старый график Топ-7
+
+  // График менеджеров
   const ctxManagers = document.getElementById('managerChart').getContext('2d');
   chartManagersInstance = new Chart(ctxManagers, {
     type: 'bar', data: { labels: sortedManagers.map(m => m[0]), datasets: [ { label: 'Оплачено', data: sortedManagers.map(m => m[1].revenue), backgroundColor: '#22c55e', borderRadius: 4 }, { label: 'Долги', data: sortedManagers.map(m => m[1].debt), backgroundColor: '#ef4444', borderRadius: 4 } ] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: textColor } } }, scales: { x: { ticks: { color: textColor }, grid: { display: false } }, y: { ticks: { color: textColor }, grid: { color: gridColor } } } }
   });
+
+  // График Топ-7 товаров (Горизонтальный)
+  const ctxProducts = document.getElementById('topProductsChart').getContext('2d');
+  chartProductsInstance = new Chart(ctxProducts, {
+    type: 'bar', 
+    data: { 
+        labels: sortedProducts.map(p => p[0]), 
+        datasets: [{ 
+            label: 'Выручка (₽)', 
+            data: sortedProducts.map(p => p[1]), 
+            backgroundColor: '#3b82f6', 
+            borderRadius: 4 
+        }] 
+    },
+    options: { 
+        indexAxis: 'y', // <--- ДЕЛАЕТ ГРАФИК ГОРИЗОНТАЛЬНЫМ
+        responsive: true, 
+        maintainAspectRatio: false, 
+        plugins: { legend: { display: false } }, 
+        scales: { 
+            x: { ticks: { color: textColor }, grid: { color: gridColor } }, 
+            y: { ticks: { color: textColor }, grid: { display: false } } 
+        } 
+    }
+  });
+
+  // График статусов
   const ctxStatuses = document.getElementById('statusChart').getContext('2d');
   const colorMap = { new: '#f59e0b', in_queue: '#6366f1', in_work: '#3b82f6', post: '#f97316', ready: '#22c55e', issued: '#94a3b8', stop: '#ef4444' };
   const stLabels = []; const stData = []; const stColors = [];
@@ -1387,7 +1483,6 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
   await db.from('journal_logs').insert([{ log_text: `Заказ №${order.number}, позиция "${item.item_name}": ${stTranslate[item.status] || item.status} → ${stTranslate[newStatus] || newStatus} ${printerName ? '(Печатал: ' + printerName + ')' : ''}`, author_name: state.user.name }]);
   await recalculateOrderStatus(orderId);
 }
-
 // --- КОНЕЦ НОВОЙ ЛОГИКИ ПЕЧАТИ ---
 
 function openOrderModal(id = null) {
@@ -1966,7 +2061,6 @@ function renderSettingsStaff() {
     if (isBoss && !isSelf) {
       const roleOptions = [{ val: 'admin', label: 'Админ' }, { val: 'boss', label: 'Босс' }, { val: 'manager', label: 'Менеджер' }, { val: 'production', label: 'Производство' }].map(r => `<option value="${r.val}" ${r.val === s.role ? 'selected' : ''}>${r.label}</option>`).join('');
       
-      // ИСПРАВЛЕНИЕ: добавлено white-space: nowrap; для чекбокса
       const printerCheck = s.role === 'production' ? `
         <label style="display:flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; margin-left:8px; white-space:nowrap;">
             <input type="checkbox" ${s.is_printer?'checked':''} onchange="updateStaffPrinter('${s.id}', this.checked)"> Печатник
