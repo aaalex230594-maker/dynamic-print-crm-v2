@@ -370,7 +370,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         </div>
         <div class="form-group hidden" id="printerCheckboxGroup" style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
             <input type="checkbox" id="newStaffIsPrinter" style="width:20px; height:20px; margin:0;">
-            <label for="newStaffIsPrinter" style="margin:0; cursor:pointer;">Сделать печатником (доступ к кнопке "В печать")</label>
+            <label for="newStaffIsPrinter" style="margin:0; cursor:pointer; white-space: nowrap;">Сделать печатником</label>
         </div>
         <button class="btn btn-success btn-sm" style="width:100%" onclick="addStaff()">Создать аккаунт</button>
       </div>
@@ -1108,7 +1108,7 @@ function renderOrders() {
           } else {
               if (item.status === 'new' && (isManager || isBoss)) { itemActions += `<button class="btn btn-primary btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'in_queue')">В работу</button>`; }
               if (item.status === 'in_queue' && (isProd || isBoss)) { 
-                  // ВАЖНО: логика для печатника
+                  // Логика для печатника
                   if (isBoss || state.user.is_printer) {
                       itemActions += `<button class="btn btn-primary btn-sm" onclick="handlePrintClick('${item.id}', '${o.id}')">В печать</button>`; 
                   }
@@ -1225,7 +1225,7 @@ function mergeSelectedOrders() {
     const clientIds = [...new Set(selectedData.map(o => o.client_id))];
     if (clientIds.length > 1) { return alert("Ошибка! Объединять можно только заказы от ОДНОГО клиента."); }
     let mergedItems = [];
-    selectedData.forEach(o => { (o.order_items || []).forEach(item => { mergedItems.push({...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price}); }); });
+    selectedData.forEach(o => { (o.order_items || []).forEach(item => { mergedItems.push({...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price, printer_name: null}); }); });
     document.getElementById('editOrderId').value = '';
     document.getElementById('orderModalTitle').textContent = 'Объединенный заказ';
     document.getElementById('ordNumber').value = getNextOrderNumber();
@@ -1347,12 +1347,9 @@ function togglePrinterCheckbox() {
 }
 
 async function changeItemStatus(itemId, orderId, newStatus) {
-    // Если босс или админ меняет статус на "В печать", просто выполняем
     if (newStatus === 'in_work' && (state.user.role === 'admin' || state.user.role === 'boss')) {
         return executeChangeItemStatus(itemId, orderId, newStatus, state.user.name);
     }
-    
-    // Если производство пытается нажать не на "В печать", а на другой статус
     if (newStatus !== 'in_work') {
         return executeChangeItemStatus(itemId, orderId, newStatus, null);
     }
@@ -1968,7 +1965,12 @@ function renderSettingsStaff() {
     
     if (isBoss && !isSelf) {
       const roleOptions = [{ val: 'admin', label: 'Админ' }, { val: 'boss', label: 'Босс' }, { val: 'manager', label: 'Менеджер' }, { val: 'production', label: 'Производство' }].map(r => `<option value="${r.val}" ${r.val === s.role ? 'selected' : ''}>${r.label}</option>`).join('');
-      const printerCheck = s.role === 'production' ? `<label style="display:flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;margin-left:8px;"><input type="checkbox" ${s.is_printer?'checked':''} onchange="updateStaffPrinter('${s.id}', this.checked)"> Печатник</label>` : '';
+      
+      // ИСПРАВЛЕНИЕ: добавлено white-space: nowrap; для чекбокса
+      const printerCheck = s.role === 'production' ? `
+        <label style="display:flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; margin-left:8px; white-space:nowrap;">
+            <input type="checkbox" ${s.is_printer?'checked':''} onchange="updateStaffPrinter('${s.id}', this.checked)"> Печатник
+        </label>` : '';
       
       roleControl = `<div style="display:flex; align-items:center;">
         <select onchange="updateStaffRole('${s.id}', this.value, '${s.name}')" style="padding:2px 6px; font-size:11px; font-weight:700; border-radius:999px; width:auto; min-height:24px; background:var(--nav-active-bg); color:var(--primary); border:1px solid var(--primary); cursor:pointer; outline:none;">${roleOptions}</select>
@@ -1976,8 +1978,11 @@ function renderSettingsStaff() {
       </div>`;
     }
 
-    const deleteBtn = (isBoss && !isSelf) ? `<button class="btn btn-sm btn-outline" style="color:var(--danger); border-color:var(--danger); padding:2px 8px; min-height:24px; margin-left:10px;" onclick="deleteStaff('${s.id}', '${s.name}')">Удалить</button>` : '';
-    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px"><div><strong>${s.name}</strong> (${s.email})</div><div style="display:flex; align-items:center;">${roleControl}${deleteBtn}</div></div>`;
+    const deleteBtn = (isBoss && !isSelf) ? `<button class="btn btn-sm btn-outline" style="color:var(--danger); border-color:var(--danger); padding:2px 8px; min-height:24px; margin-left:10px; white-space:nowrap;" onclick="deleteStaff('${s.id}', '${s.name}')">Удалить</button>` : '';
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px; gap: 10px; flex-wrap: wrap;">
+      <div style="flex:1; min-width:150px;"><strong>${s.name}</strong> <br><span style="font-size:12px; color:var(--muted);">${s.email}</span></div>
+      <div style="display:flex; align-items:center;">${roleControl}${deleteBtn}</div>
+    </div>`;
   }).join('');
 }
 
