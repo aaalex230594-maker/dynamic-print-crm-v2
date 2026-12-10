@@ -1309,7 +1309,7 @@ function renderAnalytics() {
   let totalTurnover = 0; 
   const managerStats = {}; 
   const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
-  const productStats = {}; // ДЛЯ ТОП-7
+  const productStats = {}; // ДЛЯ ТОП-7 И АНАЛИТИКИ
 
   filteredOrders.forEach(o => {
     const items = o.order_items || []; 
@@ -1332,7 +1332,11 @@ function renderAnalytics() {
   });
 
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
-  const sortedProducts = Object.entries(productStats).sort((a, b) => b[1] - a[1]).slice(0, 7);
+  
+  // СОРТИРУЕМ ВСЕ ТОВАРЫ (ДЛЯ ТАБЛИЦЫ)
+  const allSortedProducts = Object.entries(productStats).sort((a, b) => b[1] - a[1]);
+  // БЕРЕМ ТОЛЬКО 7 ДЛЯ ГРАФИКА
+  const sortedProducts = allSortedProducts.slice(0, 7);
 
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
@@ -1360,10 +1364,10 @@ function renderAnalytics() {
     </div>
 
     <div class="card" style="margin-top:12px;">
-      <h3 style="margin-top:0;">Топ 7 товаров (по выручке)</h3>
+      <h3 style="margin-top:0;">Аналитика по всем товарам</h3>
       <table style="width:100%; border-collapse:collapse; font-size:13px;">
         <thead><tr style="border-bottom:2px solid var(--border); text-align:left;"><th style="padding:8px 4px;">Товар</th><th style="padding:8px 4px; text-align:right;">Выручка</th></tr></thead>
-        <tbody>${sortedProducts.map(([name, revenue]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${name}</td><td style="padding:8px 4px; text-align:right; color:var(--primary); font-weight:bold;">${revenue.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
+        <tbody>${allSortedProducts.map(([name, revenue]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${name}</td><td style="padding:8px 4px; text-align:right; color:var(--primary); font-weight:bold;">${revenue.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
       </table>
     </div>
   `;
