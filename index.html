@@ -456,6 +456,13 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     </div>
     <div id="clientInfoPreview" class="client-info-box hidden"></div>
   </div>
+
+  <!-- НОВОЕ ПОЛЕ: МЕНЕДЖЕР ЗАКАЗА -->
+  <div class="form-group">
+    <label>Менеджер заказа</label>
+    <select id="ordManagerSelect"></select>
+  </div>
+
   <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Позиции заказа</div>
   <div id="orderItemsContainer"></div>
   <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addOrderItemBlock()">+ Добавить позицию</button>
@@ -475,7 +482,12 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <div class="modal-backdrop" id="clientsModal"><div class="modal">
   <h3 style="margin-top:0">Клиенты</h3>
-  <div style="display:flex;gap:8px;margin-bottom:12px"><input type="text" id="newClientName" placeholder="Название" style="flex:1"/><input type="text" id="newClientPhone" placeholder="Телефон" style="width:140px"/><button class="btn btn-primary" onclick="createNewClient(true)">Добавить</button></div>
+  <div style="display:flex;gap:8px;margin-bottom:12px; flex-wrap:wrap;">
+    <input type="text" id="newClientName" placeholder="Название" style="flex:1; min-width:120px;"/>
+    <input type="text" id="newClientPhone" placeholder="Телефон" style="width:130px"/>
+    <select id="newClientManager" style="width:150px"></select>
+    <button class="btn btn-primary" onclick="createNewClient(true)">Добавить</button>
+  </div>
   <div id="clientsList" style="max-height:50vh;overflow-y:auto"></div>
   <button class="btn btn-outline" style="width:100%;margin-top:12px" onclick="closeModal('clientsModal')">Закрыть</button>
 </div></div>
@@ -490,6 +502,11 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   <div class="form-group">
     <label>Телефон</label>
     <input type="text" id="editClientPhone" />
+  </div>
+  <!-- НОВОЕ ПОЛЕ: ЗАКРЕПЛЕННЫЙ МЕНЕДЖЕР -->
+  <div class="form-group">
+    <label>Закрепленный менеджер</label>
+    <select id="editClientManager"></select>
   </div>
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('editClientModal')">Отмена</button>
@@ -876,6 +893,9 @@ async function manualRefresh() {
 
 async function loadAllData(silent = false) {
   try {
+    // СОХРАНЯЕМ ТЕКУЩЕЕ ЗНАЧЕНИЕ ФИЛЬТРА МЕНЕДЖЕРА ПЕРЕД ОБНОВЛЕНИЕМ
+    const currentManagerFilter = document.getElementById('ordFilterManager').value;
+
     const [resMaterials, resClients, resStaff] = await Promise.all([
       db.from('materials').select('*').order('category').order('name'),
       db.from('clients').select('*').order('name'),
@@ -890,7 +910,7 @@ async function loadAllData(silent = false) {
     if (!silent) { document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>'; }
     
     const [resOrders, resTemplates, resHistory, resStockLogs, resServices] = await Promise.all([
-      db.from('orders').select('*, clients(name, phone), order_items(*)').order('created_at', { ascending: false }),
+      db.from('orders').select('*, clients(name, phone, manager_id), order_items(*)').order('created_at', { ascending: false }),
       db.from('order_templates').select('*').order('name'),
       db.from('journal_logs').select('*').order('created_at', { ascending: false }).limit(100),
       db.from('stock_logs').select('*').order('created_at', { ascending: false }).limit(100),
@@ -904,8 +924,11 @@ async function loadAllData(silent = false) {
     state.services = resServices.data || [];
 
     document.getElementById('headerSummary').textContent = `Заказов: ${state.orders.length} · Склад: ${state.materials.length}`;
+    
+    // ПЕРЕСОБИРАЕМ СПИСОК МЕНЕДЖЕРОВ, НО ВОССТАНАВЛИВАЕМ ВЫБРАННОЕ ЗНАЧЕНИЕ
     const managers = [...new Set(state.orders.map(o => o.manager))];
     document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
+    document.getElementById('ordFilterManager').value = managers.includes(currentManagerFilter) ? currentManagerFilter : 'ALL';
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
     applyOrdersScale();
@@ -1131,6 +1154,9 @@ function renderOrders() {
         if (!statuses.every(s => s === 'ready') && !statuses.every(s => s === 'issued') && !statuses.includes('stop')) { showOrderStatus = false; }
     }
 
+    // НОВОЕ: ПОЛУЧАЕМ ЗАКРЕПЛЕННОГО МЕНЕДЖЕРА КЛИЕНТА
+    const clientManager = o.clients && o.clients.manager_id ? state.staffList.find(s => s.id === o.clients.manager_id) : null;
+
     const itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => {
       const matName = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.name || 'Материал удален') : (item.material_manual || 'Без материала');
       const matUnit = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.unit || 'лист') : 'лист';
@@ -1213,6 +1239,9 @@ function renderOrders() {
     if (isManager) { paidBtnHtml = `<button class="btn btn-sm ${o.is_paid?'btn-success':'btn-outline'}" onclick="togglePaid('${o.id}', ${o.is_paid})">${o.is_paid?'✓ Оплачен':'Не оплачен'}</button>`; } 
     else { paidBtnHtml = `<span class="badge ${o.is_paid?'btn-success':'btn-outline'}" style="border:1px solid var(--border); padding:6px 12px; font-size:12px;">${o.is_paid?'Оплачен':'Не оплачен'}</span>`; }
 
+    // НОВОЕ: ВЫВОДИМ ЗАКРЕПЛЕННОГО МЕНЕДЖЕРА, ЕСЛИ ОН ОТЛИЧАЕТСЯ
+    const managerDisplay = o.manager + (clientManager && clientManager.name !== o.manager ? `<br><span style="font-size:11px; color:var(--warning);">Клиент закреплен за: ${clientManager.name}</span>` : '');
+
     return `<div class="card ${o.is_paid?'paid':''} ${o.status==='stop'?'stopped':''}" style="border-color: ${isSelected ? 'var(--primary)' : ''}; box-shadow: ${isSelected ? '0 0 0 2px var(--primary)' : ''};">
       <div class="order-header">
         <div style="display:flex; align-items:flex-start; gap:10px;">
@@ -1223,7 +1252,7 @@ function renderOrders() {
             </div>
             <h3 class="item-title" style="margin-top:4px; font-size:18px;">${o.clients ? o.clients.name : 'Заказ'}</h3>
             <div class="item-meta" style="margin-top:6px;">Сдать: <strong style="color:var(--text)">${dateStr} ${timeStr}</strong></div>
-            <div class="item-meta" style="margin-top:2px;">Заведен: ${createdStr} · Менеджер: ${o.manager}</div>
+            <div class="item-meta" style="margin-top:2px;">Заведен: ${createdStr} · Менеджер: ${managerDisplay}</div>
           </div>
         </div>
         <div class="order-status-box">
@@ -1516,6 +1545,11 @@ function openOrderModal(id = null) {
   datalist.innerHTML = state.clients.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
   const taComment = document.getElementById('ordComment');
 
+  // ЗАПОЛНЯЕМ СПИСОК МЕНЕДЖЕРОВ
+  const managerSelect = document.getElementById('ordManagerSelect');
+  const managers = state.staffList.filter(s => ['admin', 'boss', 'manager'].includes(s.role));
+  managerSelect.innerHTML = managers.map(m => `<option value="${m.name}">${m.name}</option>`).join('');
+
   if (id) {
     const o = state.orders.find(x => x.id === id);
     document.getElementById('ordNumber').value = o.number; 
@@ -1526,6 +1560,8 @@ function openOrderModal(id = null) {
     const client = state.clients.find(c => c.id === o.client_id);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = o.client_id || '';
+    // Устанавливаем менеджера заказа
+    managerSelect.value = o.manager || (managers.length > 0 ? managers[0].name : '');
     draftOrderItems = (o.order_items || []).sort((a,b)=>a.seq-b.seq).map(item => ({...item, is_fixed_sum: false, sum: item.qty * item.price}));
   } else {
     document.getElementById('ordNumber').value = getNextOrderNumber();
@@ -1535,6 +1571,8 @@ function openOrderModal(id = null) {
     taComment.value = ''; 
     document.getElementById('ordClientSearch').value = '';
     document.getElementById('ordClient').value = '';
+    // По умолчанию ставим текущего пользователя, если он менеджер
+    managerSelect.value = state.user.name;
     draftOrderItems = []; addOrderItemBlock();
   }
   onClientSelectChange(); 
@@ -1555,6 +1593,9 @@ async function copyOrder(id) {
   document.getElementById('ordClientSearch').value = client ? client.name : '';
   document.getElementById('ordClient').value = o.client_id || '';
   document.getElementById('ordComment').value = o.comment || ''; 
+  // Устанавливаем менеджера
+  const managerSelect = document.getElementById('ordManagerSelect');
+  managerSelect.value = o.manager || state.user.name;
   draftOrderItems = (o.order_items || []).map(item => ({ ...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price, printer_name: null }));
   onClientSelectChange(); renderDraftItems();
   document.getElementById('orderModal').classList.add('open');
@@ -1574,6 +1615,14 @@ function onClientSelectChange() {
   const sum = hist.reduce((acc, o) => acc + (o.order_items || []).reduce((s, i) => s + Number(i.sum || 0), 0), 0);
   info.innerHTML = `<strong>${c.name}</strong> · ${c.phone || 'нет тел.'}<br>Заказов: ${hist.length} · Сумма: ${sum} ₽<br><em>${c.note || ''}</em>`;
   info.classList.remove('hidden');
+
+  // АВТОМАТИЧЕСКАЯ ПОДСТАНОВКА МЕНЕДЖЕРА КЛИЕНТА
+  if (c.manager_id) {
+      const clientManager = state.staffList.find(s => s.id === c.manager_id);
+      if (clientManager) {
+          document.getElementById('ordManagerSelect').value = clientManager.name;
+      }
+  }
 }
 
 function addOrderItemBlock() {
@@ -1691,9 +1740,11 @@ async function saveOrder() {
   const id = document.getElementById('editOrderId').value; 
   const clientId = document.getElementById('ordClient').value;
   const orderNum = document.getElementById('ordNumber').value.trim();
+  const selectedManager = document.getElementById('ordManagerSelect').value; // НОВОЕ
   if (!clientId) return alert('Выберите клиента из списка'); 
   if (!orderNum) return alert('Введите номер заказа!');
   if (draftOrderItems.length === 0) return alert('Добавьте хотя бы одну позицию');
+  if (!selectedManager) return alert('Выберите менеджера заказа!'); // НОВОЕ
 
   const isEdit = Boolean(id);
   const duplicate = state.orders.find(o => String(o.number).trim() === String(orderNum) && (!isEdit || String(o.id) !== String(id)));
@@ -1741,7 +1792,7 @@ async function saveOrder() {
   btn.disabled = true; btn.textContent = 'Сохранение...';
   
   try {
-    const orderData = { number: orderNum, client_id: clientId, manager: state.user.name, due_date: dueDate, due_time: rawTime || null, comment: document.getElementById('ordComment').value.trim() };
+    const orderData = { number: orderNum, client_id: clientId, manager: selectedManager, due_date: dueDate, due_time: rawTime || null, comment: document.getElementById('ordComment').value.trim() }; // ИЗМЕНЕНО: manager теперь selectedManager
     let orderId = id;
     let logDetails = [];
 
@@ -1758,6 +1809,7 @@ async function saveOrder() {
           const newClientName = newClient ? newClient.name : 'Не указан';
           logDetails.push(`Клиент: "${oldClientName}" → "${newClientName}"`);
       }
+      if (oldOrder.manager !== orderData.manager) logDetails.push(`Менеджер: "${oldOrder.manager}" → "${orderData.manager}"`); // НОВОЕ
       if ((oldOrder.comment || '') !== (orderData.comment || '')) { logDetails.push(`Комментарий к заказу: "${oldOrder.comment || 'пусто'}" → "${orderData.comment || 'пусто'}"`); }
       const oldItems = (oldOrder.order_items || []).sort((a,b)=>a.seq-b.seq);
       draftOrderItems.forEach((newItem, idx) => {
@@ -1785,7 +1837,7 @@ async function saveOrder() {
       if (insErr) throw new Error('Ошибка создания: ' + insErr.message);
       if (!data || !data[0]) throw new Error('Сервер не вернул ID заказа');
       orderId = data[0].id; 
-      await db.from('journal_logs').insert([{ log_text: `Создан новый заказ №${orderData.number} (Позиций: ${draftOrderItems.length})`, author_name: state.user.name }]);
+      await db.from('journal_logs').insert([{ log_text: `Создан новый заказ №${orderData.number} (Позиций: ${draftOrderItems.length}, Менеджер: ${selectedManager})`, author_name: state.user.name }]);
     }
 
     if (id) {
@@ -1985,15 +2037,33 @@ function renderClientsList() {
   const el = document.getElementById('clientsList'); if (!state.clients.length) { el.innerHTML = '<div class="empty">Справочник пуст</div>'; return; }
   el.innerHTML = state.clients.map(c => {
     const hist = state.orders.filter(o => o.client_id === c.id); const sum = hist.reduce((acc, o) => acc + (o.order_items || []).reduce((s, i) => s + Number(i.sum || 0), 0), 0);
-    return `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding:10px 0;"><div><strong>${c.name}</strong><br><span style="font-size:12px;color:var(--muted)">${c.phone || 'нет тел.'} · Заказов: ${hist.length} · Сумма: ${sum} ₽</span></div><button class="btn btn-sm btn-outline" onclick="openEditClientModal('${c.id}')">Изменить</button></div>`;
+    const mgr = c.manager_id ? state.staffList.find(s => s.id === c.manager_id) : null;
+    const mgrStr = mgr ? ` · <span style="color:var(--primary)">Менеджер: ${mgr.name}</span>` : '';
+    return `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding:10px 0;"><div><strong>${c.name}</strong><br><span style="font-size:12px;color:var(--muted)">${c.phone || 'нет тел.'} · Заказов: ${hist.length} · Сумма: ${sum} ₽${mgrStr}</span></div><button class="btn btn-sm btn-outline" onclick="openEditClientModal('${c.id}')">Изменить</button></div>`;
   }).join('');
 }
 
-function openEditClientModal(id) { const isManager = ['admin', 'boss', 'manager'].includes(state.user.role); if (!isManager) return alert('У вас нет прав.'); const c = state.clients.find(x => x.id === id); if (!c) return; document.getElementById('editClientId').value = c.id; document.getElementById('editClientName').value = c.name; document.getElementById('editClientPhone').value = c.phone || ''; document.getElementById('editClientModal').classList.add('open'); }
+function openEditClientModal(id) { 
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role); if (!isManager) return alert('У вас нет прав.'); 
+  const c = state.clients.find(x => x.id === id); if (!c) return; 
+  document.getElementById('editClientId').value = c.id; 
+  document.getElementById('editClientName').value = c.name; 
+  document.getElementById('editClientPhone').value = c.phone || ''; 
+  
+  // ЗАПОЛНЯЕМ СПИСОК МЕНЕДЖЕРОВ В МОДАЛКЕ РЕДАКТИРОВАНИЯ
+  const managerSelect = document.getElementById('editClientManager');
+  const managers = state.staffList.filter(s => ['admin', 'boss', 'manager'].includes(s.role));
+  managerSelect.innerHTML = '<option value="">-- Не выбран --</option>' + managers.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+  managerSelect.value = c.manager_id || '';
+
+  document.getElementById('editClientModal').classList.add('open'); 
+}
+
 async function saveEditedClient() {
   const id = document.getElementById('editClientId').value; const name = document.getElementById('editClientName').value.trim(); const phone = document.getElementById('editClientPhone').value.trim();
+  const managerId = document.getElementById('editClientManager').value || null; // НОВОЕ
   if (!name) return alert('Введите название клиента');
-  const { error } = await db.from('clients').update({ name, phone }).eq('id', id);
+  const { error } = await db.from('clients').update({ name, phone, manager_id: managerId }).eq('id', id);
   if (error) { alert('Ошибка: ' + error.message); } 
   else { await db.from('journal_logs').insert([{ log_text: `Изменены данные клиента: "${name}" (тел: ${phone || 'нет'})`, author_name: state.user.name }]); closeModal('editClientModal'); await loadAllData(); }
 }
@@ -2008,10 +2078,14 @@ async function promptNewClient() {
 
 async function createNewClient(fromModal = false) {
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role); if (!isManager) return alert('У вас нет прав.');
-  const name = document.getElementById('newClientName').value; const phone = document.getElementById('newClientPhone').value; if (!name) return;
-  const { error } = await db.from('clients').insert([{ name, phone }]);
+  const name = document.getElementById('newClientName').value; const phone = document.getElementById('newClientPhone').value; 
+  const managerId = document.getElementById('newClientManager').value || null; // НОВОЕ
+  if (!name) return;
+  const { error } = await db.from('clients').insert([{ name, phone, manager_id: managerId }]);
   if (error) return alert('Ошибка создания: ' + error.message);
-  document.getElementById('newClientName').value = ''; document.getElementById('newClientPhone').value = ''; await loadAllData();
+  document.getElementById('newClientName').value = ''; document.getElementById('newClientPhone').value = ''; 
+  document.getElementById('newClientManager').value = '';
+  await loadAllData();
 }
 
 function renderStock() {
