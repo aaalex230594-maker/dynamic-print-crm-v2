@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dp-crm-v4'; // Поменял версию, чтобы сбросить старый кэш
+const CACHE_NAME = 'dp-crm-v5'; // <--- ОБЯЗАТЕЛЬНО МЕНЯЙ ЭТУ ЦИФРУ ПРИ КАЖДОМ ОБНОВЛЕНИИ!
 const ASSETS = [
   './',
   './index.html',
@@ -17,7 +17,6 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  // Сначала пытаемся загрузить из сети, если нет - из кэша
   e.respondWith(
     fetch(e.request).then((response) => {
       const responseClone = response.clone();
