@@ -197,6 +197,23 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .view-switch-bar .vs-label { font-size: 12px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
 .view-switch-bar .btn { white-space: nowrap; }
 
+/* ===== ПОЛНОЭКРАННЫЙ РЕЖИМ (ФОКУС) ===== */
+body.focus-view { padding-bottom: 64px; }
+body.focus-view #mainHeader,
+body.focus-view .staff-bar,
+body.focus-view #ordersViewSwitch,
+body.focus-view #mainNav,
+body.focus-view #tab-orders > .filter-panel,
+body.focus-view #tab-kanban > .filter-panel,
+body.focus-view #kanbanScrollBar { display: none !important; }
+body.focus-view #mainContainer { max-width: none; padding: 0; margin: 0; }
+body.focus-view #ordersList { padding: 0 8px; }
+body.focus-view .orders-table-wrap { max-height: calc(100dvh - 64px); border-radius: 0; border-left: none; border-right: none; box-shadow: none; }
+body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
+.focus-bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 35; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.35); max-width: calc(100vw - 24px); }
+.focus-bar .focus-scale { display: flex; align-items: center; gap: 6px; }
+.focus-bar .focus-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
 /* В режиме списка таблица шире карточек — расширяем контейнер, а верхние блоки держим по центру */
 body.orders-wide .container { max-width: 1600px; }
 body.orders-wide .staff-bar,
@@ -249,6 +266,23 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 
 <!-- Плавающая кнопка обновления -->
 <button id="floatingRefreshBtn" class="floating-refresh" onclick="manualRefresh()" title="Обновить данные">🔄</button>
+
+<!-- Панель полноэкранного режима -->
+<div id="focusBar" class="focus-bar hidden">
+  <div class="focus-scale" id="focusScaleOrders">
+    <span class="focus-label">Масштаб:</span>
+    <button class="btn btn-sm btn-outline" id="fsScale-1" onclick="setOrdersScale('1')">100%</button>
+    <button class="btn btn-sm btn-outline" id="fsScale-08" onclick="setOrdersScale('0.8')">80%</button>
+    <button class="btn btn-sm btn-outline" id="fsScale-065" onclick="setOrdersScale('0.65')">65%</button>
+  </div>
+  <div class="focus-scale hidden" id="focusScaleKanban">
+    <span class="focus-label">Масштаб:</span>
+    <button class="btn btn-sm btn-outline" id="fsKanbanScale-1" onclick="setKanbanScale('1')">100%</button>
+    <button class="btn btn-sm btn-outline" id="fsKanbanScale-08" onclick="setKanbanScale('0.8')">80%</button>
+    <button class="btn btn-sm btn-outline" id="fsKanbanScale-065" onclick="setKanbanScale('0.65')">65%</button>
+  </div>
+  <button class="btn btn-sm btn-primary" onclick="toggleFocusMode()" title="Выйти из полноэкранного режима">✕ Выйти</button>
+</div>
 
 <div id="loginScreen">
   <div class="login-box">
@@ -351,6 +385,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('1')" id="scaleBtn-1">100%</button>
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('0.8')" id="scaleBtn-08">80%</button>
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('0.65')" id="scaleBtn-065">65%</button>
+        <button class="btn btn-sm btn-outline" onclick="toggleFocusMode()" title="Полноэкранный режим">⛶</button>
       </div>
     </div>
     <div id="ordersList"></div>
@@ -384,6 +419,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
         <button class="btn btn-sm btn-outline" onclick="setKanbanScale('1')" id="kanbanScaleBtn-1">100%</button>
         <button class="btn btn-sm btn-outline" onclick="setKanbanScale('0.8')" id="kanbanScaleBtn-08">80%</button>
         <button class="btn btn-sm btn-outline" onclick="setKanbanScale('0.65')" id="kanbanScaleBtn-065">65%</button>
+        <button class="btn btn-sm btn-outline" onclick="toggleFocusMode()" title="Полноэкранный режим">⛶</button>
       </div>
     </div>
 
@@ -869,8 +905,11 @@ function applyOrdersScale() {
   if (ordersTable) ordersTable.style.zoom = scale;
   ['1', '0.8', '0.65'].forEach(s => {
     const idStr = s.replace('.', '');
-    const btn = document.getElementById('scaleBtn-' + idStr);
-    if (btn) { if (s === scale) { btn.classList.remove('btn-outline'); btn.classList.add('btn-primary'); } else { btn.classList.remove('btn-primary'); btn.classList.add('btn-outline'); } }
+    [document.getElementById('scaleBtn-' + idStr), document.getElementById('fsScale-' + idStr)].forEach(btn => {
+      if (!btn) return;
+      if (s === scale) { btn.classList.remove('btn-outline'); btn.classList.add('btn-primary'); }
+      else { btn.classList.remove('btn-primary'); btn.classList.add('btn-outline'); }
+    });
   });
 }
 
@@ -928,6 +967,8 @@ function applyOrdersView() {
 
   const scaleLabel = document.getElementById('scaleLabel');
   if (scaleLabel) scaleLabel.textContent = view === 'table' ? 'Масштаб списка:' : 'Масштаб карточек:';
+
+  syncFocusBar();
 }
 
 function getOrdersSort() {
@@ -1113,10 +1154,65 @@ function applyKanbanScale() {
   if (board) board.style.zoom = scale;
   ['1', '0.8', '0.65'].forEach(s => {
     const idStr = s.replace('.', '');
-    const btn = document.getElementById('kanbanScaleBtn-' + idStr);
-    if (btn) { if (s === scale) { btn.classList.remove('btn-outline'); btn.classList.add('btn-primary'); } else { btn.classList.remove('btn-primary'); btn.classList.add('btn-outline'); } }
+    [document.getElementById('kanbanScaleBtn-' + idStr), document.getElementById('fsKanbanScale-' + idStr)].forEach(btn => {
+      if (!btn) return;
+      if (s === scale) { btn.classList.remove('btn-outline'); btn.classList.add('btn-primary'); }
+      else { btn.classList.remove('btn-primary'); btn.classList.add('btn-outline'); }
+    });
   });
 }
+
+/* ===== ПОЛНОЭКРАННЫЙ РЕЖИМ ===== */
+function isFocusView() { return document.body.classList.contains('focus-view'); }
+
+function syncFocusBar() {
+  const bar = document.getElementById('focusBar');
+  if (!bar) return;
+  const kanban = getOrdersView() === 'kanban';
+  const ordersGroup = document.getElementById('focusScaleOrders');
+  const kanbanGroup = document.getElementById('focusScaleKanban');
+  if (ordersGroup) ordersGroup.classList.toggle('hidden', kanban);
+  if (kanbanGroup) kanbanGroup.classList.toggle('hidden', !kanban);
+}
+
+function enterFocusView() {
+  document.body.classList.add('focus-view');
+  const bar = document.getElementById('focusBar');
+  if (bar) bar.classList.remove('hidden');
+  syncFocusBar();
+  applyOrdersScale();
+  applyKanbanScale();
+  try {
+    if (document.documentElement.requestFullscreen) {
+      const req = document.documentElement.requestFullscreen();
+      if (req && req.catch) req.catch(() => {});
+    }
+  } catch (e) { /* браузер не поддерживает — остаётся режим внутри страницы */ }
+}
+
+function exitFocusView() {
+  document.body.classList.remove('focus-view');
+  const bar = document.getElementById('focusBar');
+  if (bar) bar.classList.add('hidden');
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      const req = document.exitFullscreen();
+      if (req && req.catch) req.catch(() => {});
+    }
+  } catch (e) { }
+}
+
+function toggleFocusMode() {
+  if (isFocusView()) { exitFocusView(); } else { enterFocusView(); }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && isFocusView()) {
+    document.body.classList.remove('focus-view');
+    const bar = document.getElementById('focusBar');
+    if (bar) bar.classList.add('hidden');
+  }
+});
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY) || 'dark'; 
