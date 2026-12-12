@@ -2616,13 +2616,17 @@ function printSelectedOrdersPDF() {
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js').then(reg => {
-        // ПРИНУДИТЕЛЬНОЕ ОБНОВЛЕНИЕ
+        
+        // Принудительно проверяем обновления при каждом запуске
+        reg.update();
+
         reg.onupdatefound = () => {
           const installingWorker = reg.installing;
           installingWorker.onstatechange = () => {
             if (installingWorker.state === 'installed') {
               if (navigator.serviceWorker.controller) {
-                // Новая версия готова, перезагружаем страницу
+                // Новая версия готова! Перезагружаем страницу.
+                console.log('Обнаружено обновление. Перезагрузка...');
                 window.location.reload();
               }
             }
