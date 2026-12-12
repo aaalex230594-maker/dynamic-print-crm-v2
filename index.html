@@ -236,6 +236,12 @@ body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
 .item-service-sum { font-size: 12px; font-weight: 700; min-width: 68px; text-align: right; white-space: nowrap; }
 @media (max-width: 640px) { .item-service-row { flex-wrap: wrap; } .item-service-row select { flex-basis: 100%; } }
 
+/* Производство: в модалке заказа меняются только статусы */
+#orderModal.prod-readonly input:disabled,
+#orderModal.prod-readonly select:disabled,
+#orderModal.prod-readonly textarea:disabled { opacity: .55; cursor: default; }
+#orderModal.prod-readonly span[onclick*="showPicker"] { display: none; }
+
 /* Расчёт тиража */
 .pc-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 1px 0; }
 .pc-row.pc-total { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; font-weight: 700; }
@@ -761,6 +767,8 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 <!-- Модалки -->
 <div class="modal-backdrop" id="orderModal"><div class="modal">
   <h3 id="orderModalTitle" style="margin-top:0">Новый заказ</h3>
+  <datalist id="itemNamesList"></datalist>
+  <datalist id="formatsList"></datalist>
   <input type="hidden" id="editOrderId" />
   
   <div class="row-2">
@@ -2600,7 +2608,7 @@ function mergeSelectedOrders() {
     const client = state.clients.find(c => c.id === clientIds[0]);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = clientIds[0];
-    draftOrderItems = mergedItems; onClientSelectChange(); renderDraftItems();
+    draftOrderItems = mergedItems; onClientSelectChange(); renderDraftItems(); renderDraftSuggestions();
     document.getElementById('orderModal').classList.add('open'); clearSelection();
 }
 
@@ -3012,6 +3020,8 @@ function openOrderModal(id = null) {
   }
   onClientSelectChange(); 
   renderDraftItems(); 
+  renderDraftSuggestions();
+  applyProductionReadonly();
   updateServicesHint();
   setTimeout(() => { document.querySelectorAll('#orderModal textarea').forEach(ta => { ta.style.height = ''; ta.style.height = ta.scrollHeight + 'px'; }); }, 50);
   document.getElementById('orderModal').classList.add('open');
@@ -3038,7 +3048,7 @@ async function copyOrder(id) {
   managerSelect.value = o.manager || (managers.length > 0 ? managers[0].name : '');
 
   draftOrderItems = (o.order_items || []).map(item => ({ ...item, services: Array.isArray(item.services) ? item.services : [], id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price, printer_name: null }));
-  onClientSelectChange(); renderDraftItems();
+  onClientSelectChange(); renderDraftItems(); renderDraftSuggestions();
   document.getElementById('orderModal').classList.add('open');
 }
 
@@ -3225,6 +3235,29 @@ function applyPrintCalc() {
   renderDraftItems();
 }
 
+/* --- Подсказки изделий и форматов из уже заведённых заказов --- */
+function collectDraftSuggestions() {
+  const names = new Map();
+  const formats = new Map();
+  const add = (map, value) => {
+    const v = String(value || '').trim();
+    if (!v) return;
+    map.set(v, (map.get(v) || 0) + 1);
+  };
+  (state.orders || []).forEach(o => (o.order_items || []).forEach(i => { add(names, i.item_name); add(formats, i.format); }));
+  (state.templates || []).forEach(t => (Array.isArray(t.payload) ? t.payload : []).forEach(i => { add(names, i.item_name); add(formats, i.format); }));
+  const sortMap = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+  return { names: sortMap(names), formats: sortMap(formats) };
+}
+
+function renderDraftSuggestions() {
+  const { names, formats } = collectDraftSuggestions();
+  const nEl = document.getElementById('itemNamesList');
+  const fEl = document.getElementById('formatsList');
+  if (nEl) nEl.innerHTML = names.map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+  if (fEl) fEl.innerHTML = formats.map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+}
+
 function renderDraftItems() {
   const container = document.getElementById('orderItemsContainer');
   const isBoss = ['admin', 'boss'].includes(state.user.role);
@@ -3273,8 +3306,8 @@ function renderDraftItems() {
         </div>
       </div>
       <div class="row-2" style="margin-bottom:8px">
-        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Изделие</label><input type="text" placeholder="Визитки" value="${item.item_name}" oninput="updateDraftItem(${idx}, 'item_name', this.value)" /></div>
-        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Формат</label><input type="text" placeholder="A4, 90x50" value="${item.format}" oninput="updateDraftItem(${idx}, 'format', this.value)" /></div>
+        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Изделие</label><input type="text" list="itemNamesList" placeholder="Визитки" value="${item.item_name}" oninput="updateDraftItem(${idx}, 'item_name', this.value)" /></div>
+        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Формат</label><input type="text" list="formatsList" placeholder="A4, 90x50" value="${item.format}" oninput="updateDraftItem(${idx}, 'format', this.value)" /></div>
       </div>
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Цветность</label>
@@ -3423,7 +3456,50 @@ function calcTotal() {
   document.getElementById('ordTotalSum').textContent = draftOrderItems.reduce((acc, i) => acc + getDraftItemTotal(i), 0).toLocaleString('ru-RU') + ' ₽';
 }
 
+function applyProductionReadonly() {
+  const modal = document.getElementById('orderModal');
+  if (modal) modal.classList.remove('prod-readonly');
+  if (!state.user || state.user.role !== 'production') return;
+  if (modal) modal.classList.add('prod-readonly');
+  document.querySelectorAll('#orderModal input, #orderModal select, #orderModal textarea').forEach(el => {
+    if (el.type === 'hidden') return;
+    if (el.classList.contains('status-select')) return;
+    el.disabled = true;
+  });
+  document.querySelectorAll('#orderModal button').forEach(btn => {
+    if (btn.id === 'btnSaveOrder') return;
+    if ((btn.getAttribute('onclick') || '').indexOf("closeModal('orderModal')") !== -1) return;
+    btn.disabled = true;
+  });
+}
+
+async function saveProductionStatusChanges() {
+  const id = document.getElementById('editOrderId').value;
+  if (!id) return alert('Заказ не найден');
+  const order = state.orders.find(o => o.id === id);
+  if (!order) return;
+  const changes = [];
+  draftOrderItems.forEach(item => {
+    const old = (order.order_items || []).find(i => i.id === item.id);
+    if (old && old.status !== item.status) changes.push({ id: item.id, to: item.status });
+  });
+  const btn = document.getElementById('btnSaveOrder');
+  if (!changes.length) { closeModal('orderModal'); return; }
+  btn.disabled = true;
+  btn.textContent = 'Сохранение...';
+  try {
+    for (const ch of changes) { await executeChangeItemStatus(ch.id, id, ch.to, null, {}); }
+  } catch (e) {
+    alert('Ошибка сохранения: ' + (e && e.message ? e.message : e));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Сохранить';
+  }
+  closeModal('orderModal');
+}
+
 async function saveOrder() {
+  if (state.user && state.user.role === 'production') return saveProductionStatusChanges();
   const id = document.getElementById('editOrderId').value; 
   const clientId = document.getElementById('ordClient').value;
   const orderNum = document.getElementById('ordNumber').value.trim();
