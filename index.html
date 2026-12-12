@@ -105,7 +105,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
 .modal-backdrop.open{display:flex}
 /* окно фиксации брака должно открываться поверх карточки заказа */
-#defectModal{z-index:60}
+#defectModal,#printSheetsModal{z-index:60}
 .modal{background:var(--card);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px;max-height:90vh;overflow-y:auto}
 #orderCardModal .modal{max-width:860px}
 @media (min-width: 640px) { .modal { border-radius: 20px; margin-bottom: 5vh; } .modal-backdrop { align-items: center; } }
@@ -607,6 +607,21 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('defectModal')">Отмена</button>
     <button class="btn btn-danger" style="flex:1" id="btnConfirmDefect" onclick="confirmDefect()">Списать брак</button>
+  </div>
+</div></div>
+
+<!-- Модалка расхода материала при печати -->
+<div class="modal-backdrop" id="printSheetsModal"><div class="modal" style="max-width: 420px;">
+  <h3 style="margin-top:0">🖨️ Расход материала</h3>
+  <div class="client-info-box" id="printSheetsInfo" style="margin-bottom:12px;"></div>
+  <div class="form-group">
+    <label id="printSheetsLabel">Количество (лист)</label>
+    <input type="number" id="printSheetsQty" min="0" step="any" placeholder="0" />
+  </div>
+  <p style="font-size:12px; color:var(--muted); margin:-4px 0 12px;">Укажите 0, чтобы не списывать материал со склада.</p>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="cancelPrintSheets()">Отмена</button>
+    <button class="btn btn-primary" style="flex:1" id="btnConfirmPrintSheets" onclick="confirmPrintSheets()">Начать печать</button>
   </div>
 </div></div>
 
@@ -2596,7 +2611,65 @@ async function confirmPrint() {
         const orderId = pendingPrintOrderId;
         pendingPrintItemId = null;
         pendingPrintOrderId = null;
+        if (openPrintSheetsModal(itemId, orderId, printerName)) return;
         await executeChangeItemStatus(itemId, orderId, 'in_work', printerName, { fromKanban: true });
+    }
+}
+
+/* --- Списание материала в момент печати --- */
+let pendingPrintSheets = null;
+
+function openPrintSheetsModal(itemId, orderId, printerName) {
+    const order = state.orders.find(o => o.id === orderId);
+    const item = order ? (order.order_items || []).find(i => i.id === itemId) : null;
+    if (!order || !item) return false;
+    const mat = item.material_id ? state.materials.find(m => m.id === item.material_id) : null;
+    if (!mat || item.paper_deducted) return false;
+
+    const unit = mat.unit || 'лист';
+    pendingPrintSheets = { itemId: itemId, orderId: orderId, printerName: printerName };
+    document.getElementById('printSheetsInfo').innerHTML = `
+        <div><strong>Заказ №${order.number}</strong> · позиция ${item.seq}: <strong>${item.item_name}</strong></div>
+        <div style="margin-top:4px;">Материал: <strong>${mat.name}</strong></div>
+        <div style="margin-top:2px;">Остаток на складе: <strong>${mat.qty} ${unit}</strong></div>
+        <div style="margin-top:2px; color:var(--muted);">Печатник: ${printerName}</div>`;
+    document.getElementById('printSheetsLabel').textContent = 'Количество (' + unit + ')';
+    const qtyInput = document.getElementById('printSheetsQty');
+    qtyInput.value = Number(item.spent_sheets) > 0 ? item.spent_sheets : '';
+    document.getElementById('printSheetsModal').classList.add('open');
+    setTimeout(() => qtyInput.focus(), 50);
+    return true;
+}
+
+function cancelPrintSheets() {
+    pendingPrintSheets = null;
+    closeModal('printSheetsModal');
+}
+
+async function confirmPrintSheets() {
+    const input = document.getElementById('printSheetsQty');
+    const raw = String(input.value).trim();
+    const qty = Number(raw.replace(',', '.'));
+    if (raw === '' || isNaN(qty) || qty < 0) return alert('Введите количество (0 — не списывать)');
+    const p = pendingPrintSheets;
+    if (!p) return;
+    const order = state.orders.find(o => o.id === p.orderId);
+    const item = order ? (order.order_items || []).find(i => i.id === p.itemId) : null;
+    const mat = item && item.material_id ? state.materials.find(m => m.id === item.material_id) : null;
+    if (mat && qty > Number(mat.qty)) {
+        return alert(`Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty} ${mat.unit || 'лист'}, требуется: ${qty}.`);
+    }
+    const btn = document.getElementById('btnConfirmPrintSheets');
+    btn.disabled = true;
+    btn.textContent = 'Печать...';
+    closeModal('printSheetsModal');
+    const itemId = p.itemId, orderId = p.orderId, printerName = p.printerName;
+    pendingPrintSheets = null;
+    try {
+        await executeChangeItemStatus(itemId, orderId, 'in_work', printerName, { fromKanban: true, sheets: qty });
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Начать печать';
     }
 }
 
@@ -2647,26 +2720,31 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
 
   let updateData = { status: newStatus };
   const deductStatuses = ['in_work', 'post', 'ready', 'issued'];
+  const hasSheetsOverride = Object.prototype.hasOwnProperty.call(opts, 'sheets');
+  const sheetsToDeduct = hasSheetsOverride ? (Number(opts.sheets) || 0) : (Number(item.spent_sheets) || 0);
 
-  if (deductStatuses.includes(newStatus) && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
+  if (deductStatuses.includes(newStatus) && !item.paper_deducted && item.material_id && (sheetsToDeduct > 0 || hasSheetsOverride)) {
       const mat = state.materials.find(m => m.id === item.material_id);
       if (mat) {
-          if (Number(mat.qty) < Number(item.spent_sheets)) {
-              alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0 в заказе, чтобы не списывать.`);
-              if (opts.fromKanban) renderKanban();
-              return;
+          if (sheetsToDeduct > 0) {
+              if (Number(mat.qty) < sheetsToDeduct) {
+                  alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${sheetsToDeduct}.\nВы можете поставить расход 0 в заказе, чтобы не списывать.`);
+                  if (opts.fromKanban) renderKanban();
+                  return;
+              }
+              try {
+                  const newQty = Number(mat.qty) - sheetsToDeduct;
+                  const { error: matUpdErr } = await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
+                  if (matUpdErr) throw matUpdErr;
+                  await db.from('stock_logs').insert([{ material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: sheetsToDeduct, author_name: state.user.name, unit: mat.unit || 'лист' }]);
+                  updateData.paper_deducted = true;
+              } catch (err) {
+                  alert("Ошибка списания материала: " + err.message);
+                  if (opts.fromKanban) renderKanban();
+                  return;
+              }
           }
-          try {
-              const newQty = Number(mat.qty) - Number(item.spent_sheets);
-              const { error: matUpdErr } = await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
-              if (matUpdErr) throw matUpdErr;
-              await db.from('stock_logs').insert([{ material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, author_name: state.user.name, unit: mat.unit || 'лист' }]);
-              updateData.paper_deducted = true;
-          } catch (err) {
-              alert("Ошибка списания материала: " + err.message);
-              if (opts.fromKanban) renderKanban();
-              return;
-          }
+          updateData.spent_sheets = sheetsToDeduct;
       }
   }
   
