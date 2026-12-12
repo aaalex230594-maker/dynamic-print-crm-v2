@@ -225,6 +225,17 @@ body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
 .mat-option-name { font-weight: 600; font-size: 14px; }
 .mat-option-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
+/* Услуги внутри позиции заказа */
+.item-services-block { border-top: 1px dashed var(--border); margin: 4px 0 10px; padding-top: 8px; }
+.item-services-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+.item-services-head span { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+.item-services-empty { font-size: 12px; color: var(--muted); padding: 2px 0 4px; }
+.item-service-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.item-service-row select { flex: 1; min-width: 110px; padding: 8px 10px; font-size: 13px; }
+.item-service-row input { width: 78px; flex-shrink: 0; padding: 8px 10px; font-size: 13px; }
+.item-service-sum { font-size: 12px; font-weight: 700; min-width: 68px; text-align: right; white-space: nowrap; }
+@media (max-width: 640px) { .item-service-row { flex-wrap: wrap; } .item-service-row select { flex-basis: 100%; } }
+
 /* Расчёт тиража */
 .pc-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 1px 0; }
 .pc-row.pc-total { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; font-weight: 700; }
@@ -794,10 +805,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Позиции заказа</div>
   <div id="orderItemsContainer"></div>
   <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addOrderItemBlock()">+ Добавить позицию</button>
-  <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Услуги</div>
-  <div id="orderServicesContainer"></div>
-  <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:12px" onclick="addOrderServiceRow()">+ Добавить услугу</button>
-  <div id="orderServicesHint" class="hidden" style="font-size:12px; color:var(--danger); margin:-4px 0 12px; line-height:1.4;"></div>
+  <div id="orderServicesHint" class="hidden" style="font-size:12px; color:var(--danger); margin:-8px 0 12px; line-height:1.4;"></div>
   
   <div class="form-group">
     <label>Комментарий к заказу (ТЗ)</label>
@@ -996,7 +1004,6 @@ let state = { user: null, staffList: [], orders: [], materials: [], clients: [],
 let expandedOrders = new Set();
 let orderRowClickTimer = null;
 let draftOrderItems = [];
-let draftOrderServices = [];
 let ordersServicesEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
@@ -1923,6 +1930,7 @@ function buildOrderCardHtml(o, options = {}) {
           statusBlock = `<button class="btn btn-sm" style="background:${item.is_delivered ? '#86198f' : 'transparent'}; color:${item.is_delivered ? '#fff' : '#86198f'}; border:1px solid #86198f; padding:2px 8px; font-size:11px;" onclick="toggleDelivered('${item.id}', '${o.id}', ${item.is_delivered})">${item.is_delivered ? '✓ Привезли' : 'Привезли?'}</button>`;
       }
 
+      const itemServicesHtml = (item.services || []).length ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${item.services.map(s => `<span style="font-size:11px; border:1px solid var(--border); padding:1px 6px; border-radius:6px;">${escapeHtml(s.name || 'Услуга')} ${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''} — ${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>`).join('')}</div>` : '';
       return `<div class="order-item-row">
         <div style="flex:1; min-width:200px;">
           <div><strong>${item.seq}. ${item.item_name}</strong> ${typeBadge}</div>
@@ -1930,23 +1938,17 @@ function buildOrderCardHtml(o, options = {}) {
           ${paperHtml}
           ${printerHtml}
           ${itemCommentHtml}
+          ${itemServicesHtml}
           <div style="display:flex; gap:4px; margin-top:8px; flex-wrap:wrap;">${itemActions}</div>
         </div>
         <div style="text-align:right; min-width: 100px; display:flex; flex-direction:column; align-items:flex-end; justify-content:center;">
           ${statusBlock}
-          <div style="margin-top:6px; font-size:14px;"><strong>${item.qty} шт · ${item.sum} ₽</strong></div>
+          <div style="margin-top:6px; font-size:14px;"><strong>${item.qty} шт · ${(Number(item.sum || 0) + getItemServicesSum(item)).toLocaleString('ru-RU')} ₽</strong></div>
         </div>
       </div>`;
     }).join('');
     
     const timeStr = o.due_time ? o.due_time.slice(0,5) : '';
-    const servicesHtml = (o.services || []).length ? `<div class="order-items-wrapper" style="margin-top:10px;">
-      <div style="font-size:11px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">Услуги</div>
-      ${(o.services || []).map(s => `<div class="order-item-row">
-        <div style="flex:1; min-width:150px;"><strong>${escapeHtml(s.name || 'Услуга')}</strong></div>
-        <div style="text-align:right; min-width:120px; white-space:nowrap;">${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''} × ${Number(s.price) || 0} ₽ = <b>${getServiceSum(s).toLocaleString('ru-RU')} ₽</b></div>
-      </div>`).join('')}
-    </div>` : '';
     const dateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
     const createdStr = o.created_at ? new Date(o.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
     const commentHtml = o.comment ? `<div style="margin-top:12px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word; overflow-wrap: anywhere;"><strong>💬 Заказ (ТЗ):</strong> ${o.comment}</div>` : '';
@@ -1993,7 +1995,6 @@ function buildOrderCardHtml(o, options = {}) {
         <div style="font-size:11px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">Состав заказа (Позиции)</div>
         ${itemsHtml}
       </div>
-      ${servicesHtml}
       ${commentHtml}
       <div class="order-footer">
         <div style="font-size:22px;font-weight:800">${total.toLocaleString('ru-RU')} ₽</div>
@@ -2598,9 +2599,7 @@ function mergeSelectedOrders() {
     const client = state.clients.find(c => c.id === clientIds[0]);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = clientIds[0];
-    let mergedServices = [];
-    selectedData.forEach(o => { (o.services || []).forEach(s => { mergedServices.push({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }); }); });
-    draftOrderItems = mergedItems; draftOrderServices = mergedServices; onClientSelectChange(); renderDraftItems(); renderDraftServices();
+    draftOrderItems = mergedItems; onClientSelectChange(); renderDraftItems();
     document.getElementById('orderModal').classList.add('open'); clearSelection();
 }
 
@@ -2657,10 +2656,12 @@ function renderAnalytics() {
         if (!productStats[name]) productStats[name] = 0;
         productStats[name] += Number(item.sum || 0);
     });
-    (o.services || []).forEach(s => {
-        const sname = s.name || 'Услуга';
-        if (!productStats[sname]) productStats[sname] = 0;
-        productStats[sname] += getServiceSum(s);
+    (o.order_items || []).forEach(it => {
+        (it.services || []).forEach(s => {
+            const sname = s.name || 'Услуга';
+            if (!productStats[sname]) productStats[sname] = 0;
+            productStats[sname] += getServiceSum(s);
+        });
     });
   });
 
@@ -2994,8 +2995,7 @@ function openOrderModal(id = null) {
         managerSelect.innerHTML += `<option value="${o.manager}">${o.manager}</option>`;
     }
     managerSelect.value = o.manager || (managers.length > 0 ? managers[0].name : '');
-    draftOrderItems = (o.order_items || []).sort((a,b)=>a.seq-b.seq).map(item => ({...item, is_fixed_sum: false, sum: item.qty * item.price}));
-    draftOrderServices = (o.services || []).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }));
+    draftOrderItems = (o.order_items || []).sort((a,b)=>a.seq-b.seq).map(item => ({ ...item, services: Array.isArray(item.services) ? item.services : [], is_fixed_sum: false, sum: item.qty * item.price }));
   } else {
     document.getElementById('ordNumber').value = getNextOrderNumber();
     const today = new Date();
@@ -3008,11 +3008,9 @@ function openOrderModal(id = null) {
         managerSelect.value = state.user.name;
     }
     draftOrderItems = []; addOrderItemBlock();
-    draftOrderServices = [];
   }
   onClientSelectChange(); 
   renderDraftItems(); 
-  renderDraftServices();
   updateServicesHint();
   setTimeout(() => { document.querySelectorAll('#orderModal textarea').forEach(ta => { ta.style.height = ''; ta.style.height = ta.scrollHeight + 'px'; }); }, 50);
   document.getElementById('orderModal').classList.add('open');
@@ -3038,10 +3036,8 @@ async function copyOrder(id) {
   }
   managerSelect.value = o.manager || (managers.length > 0 ? managers[0].name : '');
 
-  draftOrderItems = (o.order_items || []).map(item => ({ ...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price, printer_name: null }));
-  draftOrderServices = (o.services || []).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }));
+  draftOrderItems = (o.order_items || []).map(item => ({ ...item, services: Array.isArray(item.services) ? item.services : [], id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price, printer_name: null }));
   onClientSelectChange(); renderDraftItems();
-  renderDraftServices();
   document.getElementById('orderModal').classList.add('open');
 }
 
@@ -3073,7 +3069,7 @@ function onClientSelectChange() {
 }
 
 function addOrderItemBlock() {
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, sum: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false, is_fixed_sum: false, printer_name: null });
+  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, sum: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false, is_fixed_sum: false, printer_name: null, services: [] });
   renderDraftItems();
 }
 
@@ -3256,7 +3252,16 @@ function renderDraftItems() {
     });
 
     const isFixed = !!item.is_fixed_sum;
-    const currentSum = isFixed ? (item.sum || 0) : ((item.qty || 0) * (item.price || 0));
+    const currentSum = getDraftItemTotal(item);
+    const itemServices = item.services || [];
+    const svcOptions = (sel) => '<option value="">-- Услуга --</option>' + state.services.map(srv => `<option value="${srv.id}" ${srv.id === sel ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(srv.unit || '')})</option>`).join('');
+    const servicesRows = itemServices.map((s, sIdx) => `<div class="item-service-row">
+      <select onchange="updateItemService(${idx}, ${sIdx}, 'service_id', this.value)">${svcOptions(s.service_id)}</select>
+      <input type="number" placeholder="Кол-во" value="${Number(s.qty) > 0 ? s.qty : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'qty', this.value)" />
+      <input type="number" placeholder="Цена" value="${Number(s.price) > 0 ? s.price : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'price', this.value)" />
+      <span class="item-service-sum" id="isvc-sum-${idx}-${sIdx}">${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>
+      <button type="button" class="btn btn-sm btn-outline" style="color:var(--danger); padding:2px 6px" onclick="removeItemService(${idx}, ${sIdx})">✕</button>
+    </div>`).join('');
 
     return `<div class="item-block">
       <div class="item-block-header">
@@ -3300,6 +3305,13 @@ function renderDraftItems() {
           ${isFixed ? `<input type="number" placeholder="Итоговая сумма (₽)" value="${Number(item.sum) > 0 ? item.sum : ''}" oninput="updateDraftItem(${idx}, 'sum', this.value)" />` : `<input type="number" placeholder="Цена за шт (₽)" value="${Number(item.price) > 0 ? item.price : ''}" oninput="updateDraftItem(${idx}, 'price', this.value)" />`}
         </div>
       </div>
+      <div class="item-services-block">
+        <div class="item-services-head">
+          <span>Услуги позиции</span>
+          <button type="button" class="btn btn-sm btn-outline" onclick="addItemService(${idx})">+ Услуга</button>
+        </div>
+        ${servicesRows || '<div class="item-services-empty">Услуг нет</div>'}
+      </div>
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Расход материала (0 - не списывать)</label><input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /></div>
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Итоговая сумма позиции</label><div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">${currentSum.toLocaleString('ru-RU')} ₽</div></div>
@@ -3334,20 +3346,24 @@ function updateDraftItem(idx, field, val) {
   if (item.is_fixed_sum) { item.price = item.qty > 0 ? Number(((item.sum || 0) / item.qty).toFixed(2)) : 0; } 
   else { item.sum = (item.qty || 0) * (item.price || 0); }
   const sumEl = document.getElementById(`item-sum-${idx}`);
-  if (sumEl) { sumEl.textContent = (item.is_fixed_sum ? item.sum : (item.qty * item.price)).toLocaleString('ru-RU') + ' ₽'; }
+  if (sumEl) { sumEl.textContent = getDraftItemTotal(item).toLocaleString('ru-RU') + ' ₽'; }
   calcTotal();
 }
 
 function removeDraftItem(idx) { draftOrderItems.splice(idx, 1); renderDraftItems(); }
-/* --- Услуги заказа: резка, ламинация, упаковка, ручные работы --- */
+/* --- Услуги внутри позиции: резка, ламинация, упаковка, ручные работы --- */
 function getServiceSum(s) { return (Number(s.qty) || 0) * (Number(s.price) || 0); }
-function getDraftServicesTotal() { return draftOrderServices.reduce((acc, s) => acc + getServiceSum(s), 0); }
-function getOrderServicesTotal(order) { return (order.services || []).reduce((acc, s) => acc + getServiceSum(s), 0); }
+function getItemServicesSum(item) { return (item.services || []).reduce((acc, s) => acc + getServiceSum(s), 0); }
+function getOrderServicesTotal(order) { return (order.order_items || []).reduce((acc, i) => acc + getItemServicesSum(i), 0); }
 function getOrderTotal(order) { return (order.order_items || []).reduce((acc, i) => acc + Number(i.sum || 0), 0) + getOrderServicesTotal(order); }
+function getDraftItemTotal(item) {
+  const base = item.is_fixed_sum ? (Number(item.sum) || 0) : ((Number(item.qty) || 0) * (Number(item.price) || 0));
+  return base + getItemServicesSum(item);
+}
 
 async function checkOrdersServicesColumn() {
   try {
-    const { error } = await db.from('orders').select('services').limit(1);
+    const { error } = await db.from('order_items').select('services').limit(1);
     ordersServicesEnabled = !error;
   } catch (e) { ordersServicesEnabled = false; }
   updateServicesHint();
@@ -3357,64 +3373,53 @@ function updateServicesHint() {
   const hint = document.getElementById('orderServicesHint');
   if (!hint) return;
   if (ordersServicesEnabled === false) {
-    hint.textContent = "Колонка services в таблице orders не найдена. Выполните в Supabase: alter table orders add column if not exists services jsonb default '[]'::jsonb; — без этого услуги не сохранятся.";
+    hint.textContent = "У позиций заказа нет колонки services. Выполните в Supabase: alter table order_items add column if not exists services jsonb default '[]'::jsonb; — без этого услуги не сохранятся.";
     hint.classList.remove('hidden');
   } else {
     hint.classList.add('hidden');
   }
 }
 
-function addOrderServiceRow() {
-  if (ordersServicesEnabled === false) { alert("Услуги пока не сохранятся: выполните SQL — alter table orders add column if not exists services jsonb default '[]'::jsonb;"); return; }
-  draftOrderServices.push({ service_id: '', name: '', unit: '', qty: 1, price: 0 });
-  renderDraftServices();
+function addItemService(idx) {
+  if (ordersServicesEnabled === false) { alert("Услуги пока не сохранятся: выполните SQL — alter table order_items add column if not exists services jsonb default '[]'::jsonb;"); return; }
+  const item = draftOrderItems[idx];
+  if (!item) return;
+  item.services = item.services || [];
+  item.services.push({ service_id: '', name: '', unit: '', qty: 1, price: 0 });
+  renderDraftItems();
 }
 
-function removeDraftService(idx) { draftOrderServices.splice(idx, 1); renderDraftServices(); }
+function removeItemService(idx, sIdx) {
+  const item = draftOrderItems[idx];
+  if (!item || !item.services) return;
+  item.services.splice(sIdx, 1);
+  renderDraftItems();
+}
 
-function updateDraftService(idx, field, val) {
-  const s = draftOrderServices[idx];
-  if (!s) return;
+function updateItemService(idx, sIdx, field, val) {
+  const item = draftOrderItems[idx];
+  if (!item || !item.services || !item.services[sIdx]) return;
+  const s = item.services[sIdx];
   if (field === 'service_id') {
     const srv = state.services.find(x => x.id === val);
     s.service_id = val || null;
     s.name = srv ? srv.name : '';
     s.unit = srv ? (srv.unit || '') : '';
     s.price = srv ? (Number(srv.price) || 0) : 0;
-    renderDraftServices();
+    renderDraftItems();
     return;
   }
   if (field === 'qty' || field === 'price') val = Number(val) || 0;
   s[field] = val;
-  const sumEl = document.getElementById('svc-sum-' + idx);
+  const sumEl = document.getElementById('isvc-sum-' + idx + '-' + sIdx);
   if (sumEl) sumEl.textContent = getServiceSum(s).toLocaleString('ru-RU') + ' ₽';
-  calcTotal();
-}
-
-function renderDraftServices() {
-  const container = document.getElementById('orderServicesContainer');
-  if (!container) return;
-  if (!draftOrderServices.length) {
-    container.innerHTML = '<div class="empty" style="padding:8px">Услуг нет</div>';
-    calcTotal();
-    return;
-  }
-  container.innerHTML = draftOrderServices.map((s, idx) => {
-    const options = '<option value="">-- Выберите услугу --</option>' + state.services.map(srv => `<option value="${srv.id}" ${srv.id === s.service_id ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(srv.unit || '')})</option>`).join('');
-    return `<div class="calc-row">
-      <div class="calc-select"><select onchange="updateDraftService(${idx}, 'service_id', this.value)">${options}</select></div>
-      <div class="calc-field"><label>Кол-во</label><input type="number" value="${Number(s.qty) > 0 ? s.qty : ''}" placeholder="0" oninput="updateDraftService(${idx}, 'qty', this.value)" /></div>
-      <div class="calc-field"><label>Цена</label><input type="number" value="${Number(s.price) > 0 ? s.price : ''}" placeholder="0" oninput="updateDraftService(${idx}, 'price', this.value)" /></div>
-      <div class="calc-total" id="svc-sum-${idx}">${getServiceSum(s).toLocaleString('ru-RU')} ₽</div>
-      <button type="button" class="btn btn-sm btn-outline btn-remove" style="color:var(--danger);" onclick="removeDraftService(${idx})">✕</button>
-    </div>`;
-  }).join('');
+  const itemSumEl = document.getElementById('item-sum-' + idx);
+  if (itemSumEl) itemSumEl.textContent = getDraftItemTotal(item).toLocaleString('ru-RU') + ' ₽';
   calcTotal();
 }
 
 function calcTotal() {
-  const itemsTotal = draftOrderItems.reduce((acc, i) => acc + (i.is_fixed_sum ? (i.sum || 0) : ((i.qty || 0) * (i.price || 0))), 0);
-  document.getElementById('ordTotalSum').textContent = (itemsTotal + getDraftServicesTotal()).toLocaleString('ru-RU') + ' ₽';
+  document.getElementById('ordTotalSum').textContent = draftOrderItems.reduce((acc, i) => acc + getDraftItemTotal(i), 0).toLocaleString('ru-RU') + ' ₽';
 }
 
 async function saveOrder() {
@@ -3425,7 +3430,7 @@ async function saveOrder() {
   if (!clientId) return alert('Выберите клиента из списка'); 
   if (!orderNum) return alert('Введите номер заказа!');
   if (draftOrderItems.length === 0) return alert('Добавьте хотя бы одну позицию');
-  if (draftOrderServices.length && ordersServicesEnabled === false) return alert("Услуги не сохранятся: в таблице orders нет колонки services.\nВыполните в Supabase: alter table orders add column if not exists services jsonb default '[]'::jsonb;");
+  if (draftOrderItems.some(i => (i.services || []).length) && ordersServicesEnabled === false) return alert("Услуги не сохранятся: у позиций заказа нет колонки services.\nВыполните в Supabase: alter table order_items add column if not exists services jsonb default '[]'::jsonb;");
   if (!selectedManager) return alert('Выберите менеджера заказа!');
 
   const isEdit = Boolean(id);
@@ -3475,11 +3480,6 @@ async function saveOrder() {
   
   try {
     const orderData = { number: orderNum, client_id: clientId, manager: selectedManager, due_date: dueDate, due_time: rawTime || null, comment: document.getElementById('ordComment').value.trim() };
-    if (ordersServicesEnabled !== false) {
-      orderData.services = draftOrderServices
-        .filter(s => s.service_id || s.name)
-        .map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }));
-    }
     let orderId = id;
     let logDetails = [];
 
@@ -3550,7 +3550,8 @@ async function saveOrder() {
       material_id: item.material_id || null, material_manual: item.material_manual || null, qty: Number(item.qty) || 0, price: Number(item.price) || 0, 
       spent_sheets: Number(item.spent_sheets) || 0, item_type: item.item_type || 'own', status: item.status || 'new',
       paper_deducted: item.paper_deducted || false, comment: item.comment || null, is_delivered: item.is_delivered || false, price_override: item.price_override || null,
-      printer_name: item.printer_name || null
+      printer_name: item.printer_name || null,
+      services: (item.services || []).filter(s => s.service_id || s.name).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }))
     }));
     
     if (itemsToInsert.length > 0) {
@@ -3995,8 +3996,7 @@ function printOrderPDF(id) {
     if (!o) return;
     const items = o.order_items || [];
     const total = getOrderTotal(o);
-    let itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => `<tr><td>${item.seq}. ${item.item_name}</td><td style="text-align:center">${item.qty} шт</td><td style="text-align:right">${item.price} ₽</td><td style="text-align:right; font-weight:bold;">${item.sum} ₽</td></tr>`).join('');
-    itemsHtml += (o.services || []).map(s => `<tr><td>${escapeHtml(s.name || 'Услуга')}</td><td style="text-align:center">${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''}</td><td style="text-align:right">${Number(s.price) || 0} ₽</td><td style="text-align:right; font-weight:bold;">${getServiceSum(s).toLocaleString('ru-RU')} ₽</td></tr>`).join('');
+    let itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => `<tr><td>${item.seq}. ${item.item_name}</td><td style="text-align:center">${item.qty} шт</td><td style="text-align:right">${item.price} ₽</td><td style="text-align:right; font-weight:bold;">${item.sum} ₽</td></tr>` + (item.services || []).map(s => `<tr><td style="padding-left:22px; color:#555;">— ${escapeHtml(s.name || 'Услуга')}</td><td style="text-align:center">${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''}</td><td style="text-align:right">${Number(s.price) || 0} ₽</td><td style="text-align:right; font-weight:bold;">${getServiceSum(s).toLocaleString('ru-RU')} ₽</td></tr>`).join('')).join('');
     const html = `
         <html>
         <head>
