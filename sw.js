@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dp-crm-v1';
+const CACHE_NAME = 'dp-crm-v2';
 const ASSETS = [
   './',
   './index.html', // ВАЖНО: Если твой файл называется иначе (например, crm.html), поменяй название здесь!
