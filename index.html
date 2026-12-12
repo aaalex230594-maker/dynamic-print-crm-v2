@@ -143,6 +143,8 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 @keyframes spin { 100% { transform: rotate(360deg); } }
 
 /* Стили для Канбан-доски */
+.kanban-scroll-bar { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
+.kanban-scroll-bar input[type="range"] { flex: 1; padding: 0; height: 8px; border: none; background: var(--border); border-radius: 999px; cursor: pointer; accent-color: var(--primary); }
 .kanban-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 20px; align-items: flex-start; min-height: 60vh; }
 .kanban-col { background: var(--bg); border-radius: 10px; min-width: 250px; max-width: 250px; flex-shrink: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); }
 .kanban-col-body { min-height: 120px; display: flex; flex-direction: column; gap: 8px; }
@@ -316,6 +318,12 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         <button class="btn btn-sm btn-outline" onclick="setKanbanScale('0.8')" id="kanbanScaleBtn-08">80%</button>
         <button class="btn btn-sm btn-outline" onclick="setKanbanScale('0.65')" id="kanbanScaleBtn-065">65%</button>
       </div>
+    </div>
+
+    <div class="kanban-scroll-bar" id="kanbanScrollBar">
+      <button type="button" class="btn btn-sm btn-outline" onclick="scrollKanbanBy(-270)" title="Прокрутить влево">◀</button>
+      <input type="range" id="kanbanScrollRange" min="0" max="100" value="0" oninput="onKanbanRangeInput(this.value)" title="Горизонтальная прокрутка доски" />
+      <button type="button" class="btn btn-sm btn-outline" onclick="scrollKanbanBy(270)" title="Прокрутить вправо">▶</button>
     </div>
 
     <div class="kanban-board" id="kanbanBoard">
@@ -751,6 +759,7 @@ let pendingPrintItemId = null;
 let pendingPrintOrderId = null;
 let activeOrderCardModalId = null;
 let kanbanSortables = {};
+let kanbanNavInitialized = false;
 
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
@@ -775,7 +784,7 @@ function applyOrdersScale() {
   });
 }
 
-function setKanbanScale(scale) { localStorage.setItem('crm_kanban_scale', scale); applyKanbanScale(); }
+function setKanbanScale(scale) { localStorage.setItem('crm_kanban_scale', scale); applyKanbanScale(); syncKanbanScrollUI(); }
 function applyKanbanScale() {
   const scale = localStorage.getItem('crm_kanban_scale') || '1';
   const board = document.getElementById('kanbanBoard');
@@ -965,6 +974,7 @@ async function handleLoginSuccess(email) {
 
   await loadAllData();
   initDraggableRefreshBtn();
+  initKanbanScrollControls();
 
   // ЗАПУСК АВТООБНОВЛЕНИЯ
   if (autoRefreshInterval) clearInterval(autoRefreshInterval);
@@ -1108,6 +1118,7 @@ async function loadAllData(silent = false) {
     }
     applyOrdersScale();
     applyKanbanScale();
+    syncKanbanScrollUI();
     
     if (!document.getElementById('tab-analytics').classList.contains('hidden')) {
         renderAnalytics();
@@ -1126,7 +1137,7 @@ function switchTab(tab) {
   if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
   if (tab === 'history') { const isBoss = ['admin', 'boss'].includes(state.user.role); if (isBoss) switchJournalTab('orders'); else switchJournalTab('stock'); }
-  if (tab === 'kanban') { renderKanban(); applyKanbanScale(); }
+  if (tab === 'kanban') { renderKanban(); applyKanbanScale(); syncKanbanScrollUI(); }
 }
 
 // --- КАРТОЧКА ЗАКАЗА (ПРОСМОТР КАК ВО ВКЛАДКЕ ЗАКАЗЫ) ---
@@ -1276,6 +1287,86 @@ function openOrderCardModal(orderId) {
     document.getElementById('orderCardModal').classList.add('open');
 }
 
+// --- СКРОЛЛ КАНБАНА (ДВА ПАЛЬЦА НА ТЕЛЕФОНЕ И УДОБНЫЙ СКРОЛЛ НА ПК) ---
+function initKanbanScrollControls() {
+  if (kanbanNavInitialized) return;
+  const board = document.getElementById('kanbanBoard');
+  if (!board) return;
+  kanbanNavInitialized = true;
+
+  board.addEventListener('scroll', syncKanbanScrollUI, { passive: true });
+  window.addEventListener('resize', syncKanbanScrollUI);
+
+  // Прокрутка колесиком мыши влево-вправо (при Shift+колесо или горизонтальном колесе)
+  board.addEventListener('wheel', (e) => {
+    if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+      e.preventDefault();
+      board.scrollLeft += e.deltaY;
+    } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      e.preventDefault();
+      board.scrollLeft += e.deltaX;
+    }
+  }, { passive: false });
+
+  // Скролл двумя пальцами на телефоне
+  let twoFingerPrevX = null;
+  board.addEventListener('touchstart', (e) => {
+    if (e.touches && e.touches.length === 2) {
+      twoFingerPrevX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    } else {
+      twoFingerPrevX = null;
+    }
+  }, { passive: true });
+
+  board.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches.length === 2) {
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      if (twoFingerPrevX !== null) {
+        e.preventDefault();
+        board.scrollLeft -= (midX - twoFingerPrevX);
+      }
+      twoFingerPrevX = midX;
+    } else {
+      twoFingerPrevX = null;
+    }
+  }, { passive: false });
+
+  board.addEventListener('touchend', (e) => {
+    if (!e.touches || e.touches.length < 2) {
+      twoFingerPrevX = null;
+    }
+  }, { passive: true });
+
+  syncKanbanScrollUI();
+}
+
+function syncKanbanScrollUI() {
+  const board = document.getElementById('kanbanBoard');
+  const range = document.getElementById('kanbanScrollRange');
+  if (!board || !range) return;
+  const maxScroll = Math.max(0, board.scrollWidth - board.clientWidth);
+  if (maxScroll <= 0) {
+    range.value = 0;
+    range.disabled = true;
+    return;
+  }
+  range.disabled = false;
+  range.value = Math.round((board.scrollLeft / maxScroll) * 100);
+}
+
+function onKanbanRangeInput(val) {
+  const board = document.getElementById('kanbanBoard');
+  if (!board) return;
+  const maxScroll = Math.max(0, board.scrollWidth - board.clientWidth);
+  board.scrollLeft = (Number(val) / 100) * maxScroll;
+}
+
+function scrollKanbanBy(delta) {
+  const board = document.getElementById('kanbanBoard');
+  if (!board) return;
+  board.scrollBy({ left: delta, behavior: 'smooth' });
+}
+
 // --- ЛОГИКА КАНБАН-ДОСКИ (ПОЗИЦИИ ОТДЕЛЬНО) ---
 function canDragOnKanban() {
   if (!state.user) return false;
@@ -1370,7 +1461,7 @@ function renderKanban() {
     if (badge) badge.textContent = count;
   });
 
-  // Инициализация Sortable для каждой колонки
+  // Инициализация Sortable для каждой колонки: без сортировки внутри колонки и с защитой от случайного drag
   cols.forEach(c => {
     const el = document.getElementById(`kanban-${c}`);
     if (!el) return;
@@ -1380,6 +1471,10 @@ function renderKanban() {
     }
     kanbanSortables[c] = new Sortable(el, {
       group: 'kanban-items',
+      sort: false,
+      delay: 250,
+      delayOnTouchOnly: true,
+      touchStartThreshold: 5,
       animation: 150,
       ghostClass: 'dragging',
       disabled: !allowDrag,
@@ -1391,10 +1486,14 @@ function renderKanban() {
 
         if (evt.from !== evt.to) {
             await handleKanbanItemDrop(orderId, itemId, newStatus);
+        } else {
+            renderKanban();
         }
       }
     });
   });
+
+  syncKanbanScrollUI();
 }
 
 async function handleKanbanItemDrop(orderId, itemId, newStatus) {
