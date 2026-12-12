@@ -105,7 +105,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
 .modal-backdrop.open{display:flex}
 /* окно фиксации брака должно открываться поверх карточки заказа */
-#defectModal,#printSheetsModal{z-index:60}
+#defectModal,#printSheetsModal,#materialPickerModal{z-index:60}
 .modal{background:var(--card);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px;max-height:90vh;overflow-y:auto}
 #orderCardModal .modal{max-width:860px}
 @media (min-width: 640px) { .modal { border-radius: 20px; margin-bottom: 5vh; } .modal-backdrop { align-items: center; } }
@@ -213,6 +213,26 @@ body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
 .focus-bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 35; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.35); max-width: calc(100vw - 24px); }
 .focus-bar .focus-scale { display: flex; align-items: center; gap: 6px; }
 .focus-bar .focus-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* Выбор материала в заказе */
+.mat-picker-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg); color: var(--text); font-size: 14px; cursor: pointer; text-align: left; font-family: inherit; min-height: 44px; }
+.mat-picker-btn:hover { border-color: var(--primary); }
+.mat-picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-picker-icon { color: var(--muted); font-size: 14px; flex-shrink: 0; }
+.mat-option { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; cursor: pointer; }
+.mat-option:hover { background: var(--nav-active-bg); }
+.mat-option-active { border-color: var(--primary); background: var(--nav-active-bg); }
+.mat-option-name { font-weight: 600; font-size: 14px; }
+.mat-option-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+/* Склад: список вместо карточек */
+.orders-table.stock-table tbody tr { cursor: default; }
+.orders-table.stock-table tbody tr.row-low { background: rgba(239,68,68,.07); }
+.orders-table.stock-table .num { text-align: right; font-weight: 700; }
+.orders-table.stock-table .cell-actions { text-align: right; white-space: nowrap; }
+.orders-table.stock-table .cell-actions .btn { margin-left: 4px; }
+#stockList .orders-table-wrap { max-height: calc(100dvh - 260px); }
+@media (max-width: 640px) { .orders-table.stock-table .col-cat { display: none; } }
 
 /* В режиме списка таблица шире карточек — расширяем контейнер, а верхние блоки держим по центру */
 body.orders-wide .container { max-width: 1600px; }
@@ -621,7 +641,17 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <p style="font-size:12px; color:var(--muted); margin:-4px 0 12px;">Укажите 0, чтобы не списывать материал со склада.</p>
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="cancelPrintSheets()">Отмена</button>
-    <button class="btn btn-primary" style="flex:1" id="btnConfirmPrintSheets" onclick="confirmPrintSheets()">Начать печать</button>
+  <button class="btn btn-primary" style="flex:1" id="btnConfirmPrintSheets" onclick="confirmPrintSheets()">Начать печать</button>
+  </div>
+</div></div>
+
+<!-- Выбор материала для позиции заказа -->
+<div class="modal-backdrop" id="materialPickerModal"><div class="modal" style="max-width: 520px;">
+  <h3 style="margin-top:0">Материал</h3>
+  <input type="text" id="materialPickerSearch" placeholder="Поиск по названию или категории..." oninput="renderMaterialPickerList()" autocomplete="off" />
+  <div id="materialPickerList" style="max-height: 50vh; overflow-y: auto; margin-top: 10px;"></div>
+  <div class="toolbar" style="margin-bottom:0; margin-top:12px;">
+    <button class="btn btn-outline" style="flex:1" onclick="closeMaterialPicker()">Закрыть</button>
   </div>
 </div></div>
 
@@ -1421,6 +1451,24 @@ async function handleLoginSuccess(email) {
 }
 
 // --- DRAG LOGIC ДЛЯ КНОПКИ ОБНОВЛЕНИЯ ---
+/* Кнопка обновления не должна уезжать за пределы экрана (например, после смены устройства) */
+function clampRefreshBtnPosition() {
+    const btn = document.getElementById('floatingRefreshBtn');
+    if (!btn || !btn.style.left) return;
+    const size = 50, pad = 10;
+    const maxLeft = Math.max(pad, window.innerWidth - size - pad);
+    const maxTop = Math.max(pad, window.innerHeight - size - pad);
+    let left = parseInt(btn.style.left, 10);
+    let top = parseInt(btn.style.top, 10);
+    if (isNaN(left) || isNaN(top)) return;
+    left = Math.max(pad, Math.min(maxLeft, left));
+    top = Math.max(pad, Math.min(maxTop, top));
+    btn.style.left = left + 'px';
+    btn.style.top = top + 'px';
+    localStorage.setItem('refreshBtnLeft', left);
+    localStorage.setItem('refreshBtnTop', top);
+}
+
 function initDraggableRefreshBtn() {
     const btn = document.getElementById('floatingRefreshBtn');
     let isDragging = false;
@@ -1435,6 +1483,8 @@ function initDraggableRefreshBtn() {
         btn.style.left = savedLeft + 'px';
         btn.style.top = savedTop + 'px';
     }
+    clampRefreshBtnPosition();
+    window.addEventListener('resize', clampRefreshBtnPosition);
 
     const onDown = (e) => {
         isDragging = true;
@@ -2864,6 +2914,52 @@ function addOrderItemBlock() {
   renderDraftItems();
 }
 
+/* --- Материалы для позиций заказа: только бумага, СКЛП и СКЛБ --- */
+const PAPER_CATEGORIES = ['Бумага и картон', 'СКЛП', 'СКЛБ'];
+function isPaperMaterial(m) { return PAPER_CATEGORIES.includes(m.category || 'Бумага и картон'); }
+function getPaperMaterials() { return (state.materials || []).filter(isPaperMaterial); }
+
+let materialPickerIndex = null;
+
+function openMaterialPicker(idx) {
+  materialPickerIndex = idx;
+  const search = document.getElementById('materialPickerSearch');
+  if (search) search.value = '';
+  renderMaterialPickerList();
+  document.getElementById('materialPickerModal').classList.add('open');
+  if (search) setTimeout(() => search.focus(), 50);
+}
+
+function closeMaterialPicker() {
+  document.getElementById('materialPickerModal').classList.remove('open');
+  materialPickerIndex = null;
+}
+
+function renderMaterialPickerList() {
+  const list = document.getElementById('materialPickerList');
+  if (!list) return;
+  const searchEl = document.getElementById('materialPickerSearch');
+  const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+  const current = (materialPickerIndex !== null && draftOrderItems[materialPickerIndex]) ? draftOrderItems[materialPickerIndex] : null;
+  const currentId = current ? current.material_id : '';
+  const items = getPaperMaterials().filter(m => !q || (m.name || '').toLowerCase().includes(q) || (m.category || 'Бумага и картон').toLowerCase().includes(q));
+  let html = `<div class="mat-option ${!currentId ? 'mat-option-active' : ''}" onclick="selectMaterialForDraft('')">Без материала</div>`;
+  html += items.map(m => `
+    <div class="mat-option ${m.id === currentId ? 'mat-option-active' : ''}" onclick="selectMaterialForDraft('${m.id}')">
+      <div class="mat-option-name">${escapeHtml(m.name)}</div>
+      <div class="mat-option-meta">${escapeHtml(m.category || 'Бумага и картон')} · остаток ${m.qty} ${escapeHtml(m.unit || 'лист')}</div>
+    </div>`).join('');
+  if (!items.length) html += '<div class="empty" style="padding:16px">Материалы не найдены</div>';
+  list.innerHTML = html;
+}
+
+function selectMaterialForDraft(id) {
+  const idx = materialPickerIndex;
+  closeMaterialPicker();
+  if (idx === null) return;
+  updateDraftItem(idx, 'material_id', id);
+}
+
 function renderDraftItems() {
   const container = document.getElementById('orderItemsContainer');
   const isBoss = ['admin', 'boss'].includes(state.user.role);
@@ -2876,7 +2972,8 @@ function renderDraftItems() {
   else if (isProd) allowedStatuses = ['in_work', 'post', 'ready', 'issued', 'stop'];
 
   container.innerHTML = draftOrderItems.map((item, idx) => {
-    const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
+    const selectedMat = item.material_id ? (state.materials.find(m => m.id === item.material_id) || null) : null;
+    const matLabel = selectedMat ? selectedMat.name : '-- Без материала --';
     
     let stOptions = '';
     Object.entries(stTranslate).forEach(([k,v]) => {
@@ -2914,8 +3011,11 @@ function renderDraftItems() {
         </div>
       </div>
       <div class="form-group" style="margin-bottom:8px">
-        <label style="font-size:11px;color:var(--muted)">Материал</label>
-        <select onchange="updateDraftItem(${idx}, 'material_id', this.value)">${matOptions}</select>
+        <label style="font-size:11px;color:var(--muted)">Материал (бумага, СКЛП, СКЛБ)</label>
+        <button type="button" class="mat-picker-btn" onclick="openMaterialPicker(${idx})">
+          <span class="mat-picker-name">${escapeHtml(matLabel)}</span>
+          <span class="mat-picker-icon">🔍</span>
+        </button>
         ${!item.material_id ? `<input type="text" placeholder="Или введите материал вручную" value="${item.material_manual||''}" style="margin-top:6px" oninput="updateDraftItem(${idx}, 'material_manual', this.value)" />` : ''}
         
         ${item.item_type === 'sub' ? `
@@ -3336,6 +3436,52 @@ async function createNewClient(fromModal = false) {
 }
 
 function renderStock() {
+  renderStockTable();
+}
+
+/* Склад: список по аналогии с заказами */
+function renderStockTable() {
+  const q = (document.getElementById('searchStock').value || '').toLowerCase().trim();
+  const filterCat = document.getElementById('stockCategoryFilter').value;
+  const filtered = state.materials.filter(m => {
+    const matchQ = !q || (m.name || '').toLowerCase().includes(q) || (m.category || '').toLowerCase().includes(q);
+    const matchCat = filterCat === 'ALL' || m.category === filterCat;
+    return matchQ && matchCat;
+  });
+  const el = document.getElementById('stockList');
+  if (!filtered.length) { el.innerHTML = '<div class="empty">Нет материалов</div>'; return; }
+
+  const rows = filtered.map(m => {
+    const isLow = Number(m.qty) <= Number(m.min_qty);
+    const cat = m.category || 'Бумага и картон';
+    const unit = m.unit || 'лист';
+    return `<tr class="${isLow ? 'row-low' : ''}">
+      <td><span class="ell" style="max-width:280px" title="${escapeHtml(m.name)}">${escapeHtml(m.name)}</span></td>
+      <td class="col-cat"><span class="ell" style="max-width:170px" title="${escapeHtml(cat)}">${escapeHtml(cat)}</span></td>
+      <td>${escapeHtml(unit)}</td>
+      <td class="num">${m.qty}</td>
+      <td class="num">${m.min_qty}</td>
+      <td>${isLow ? '<span class="badge badge-low">МАЛО</span>' : '<span class="badge">ОК</span>'}</td>
+      <td class="cell-actions"><button class="btn btn-sm btn-primary" onclick="openInventoryModal('${m.id}')">Инвентаризация</button><button class="btn btn-sm btn-outline" onclick="openItemModal('${m.id}')">Изменить</button></td>
+    </tr>`;
+  }).join('');
+
+  el.innerHTML = `<div class="orders-table-wrap"><table class="orders-table stock-table">
+    <thead><tr>
+      <th>Название</th>
+      <th class="col-cat">Категория</th>
+      <th>Ед.</th>
+      <th class="num">Остаток</th>
+      <th class="num">Мин.</th>
+      <th>Статус</th>
+      <th></th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+}
+
+/* Старый вид склада карточками — оставлен на случай возврата */
+function renderStockCards() {
   const q = document.getElementById('searchStock').value.toLowerCase(); const filterCat = document.getElementById('stockCategoryFilter').value;
   const filtered = state.materials.filter(m => { const matchQ = !q || m.name.toLowerCase().includes(q); const matchCat = filterCat === 'ALL' || m.category === filterCat; return matchQ && matchCat; });
   const el = document.getElementById('stockList'); if (!filtered.length) { el.innerHTML = '<div class="empty">Нет материалов</div>'; return; }
