@@ -105,7 +105,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
 .modal-backdrop.open{display:flex}
 /* окно фиксации брака должно открываться поверх карточки заказа */
-#defectModal,#printSheetsModal,#materialPickerModal{z-index:60}
+#defectModal,#printSheetsModal,#materialPickerModal,#printCalcModal{z-index:60}
 .modal{background:var(--card);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px;max-height:90vh;overflow-y:auto}
 #orderCardModal .modal{max-width:860px}
 @media (min-width: 640px) { .modal { border-radius: 20px; margin-bottom: 5vh; } .modal-backdrop { align-items: center; } }
@@ -224,6 +224,10 @@ body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
 .mat-option-active { border-color: var(--primary); background: var(--nav-active-bg); }
 .mat-option-name { font-weight: 600; font-size: 14px; }
 .mat-option-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+/* Расчёт тиража */
+.pc-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 1px 0; }
+.pc-row.pc-total { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; font-weight: 700; }
 
 /* Склад: список вместо карточек */
 .orders-table.stock-table tbody tr { cursor: default; }
@@ -652,6 +656,53 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <div id="materialPickerList" style="max-height: 50vh; overflow-y: auto; margin-top: 10px;"></div>
   <div class="toolbar" style="margin-bottom:0; margin-top:12px;">
     <button class="btn btn-outline" style="flex:1" onclick="closeMaterialPicker()">Закрыть</button>
+  </div>
+</div></div>
+
+<!-- Расчёт тиража -->
+<div class="modal-backdrop" id="printCalcModal"><div class="modal" style="max-width: 560px;">
+  <h3 style="margin-top:0">📐 Расчёт тиража</h3>
+  <div class="row-2">
+    <div class="form-group"><label>Формат изделия, мм (Ш × В)</label>
+      <div style="display:flex; gap:6px;">
+        <input type="number" id="pcItemW" placeholder="90" oninput="recalcPrintCalc()" />
+        <input type="number" id="pcItemH" placeholder="50" oninput="recalcPrintCalc()" />
+      </div>
+    </div>
+    <div class="form-group"><label>Тираж, шт</label><input type="number" id="pcQty" placeholder="1000" oninput="recalcPrintCalc()" /></div>
+  </div>
+  <div class="row-2">
+    <div class="form-group"><label>Лист</label>
+      <select id="pcSheet" onchange="recalcPrintCalc()">
+        <option value="320x450">320×450 (SRA3)</option>
+        <option value="330x488">330×488</option>
+        <option value="328x486">328×486</option>
+        <option value="330x480">330×480</option>
+        <option value="310x470">310×470</option>
+        <option value="297x420">297×420 (A3)</option>
+      </select>
+    </div>
+    <div class="form-group"><label>Вылет/зазор, мм</label><input type="number" id="pcGap" step="0.5" placeholder="2" oninput="recalcPrintCalc()" /></div>
+  </div>
+  <div class="row-2">
+    <div class="form-group"><label>Приладка, листов</label><input type="number" id="pcSetup" placeholder="3" oninput="recalcPrintCalc()" /></div>
+    <div class="form-group"><label>Печать</label>
+      <select id="pcSides" onchange="recalcPrintCalc()">
+        <option value="2">4+4 (две стороны)</option>
+        <option value="1">4+0 (одна сторона)</option>
+        <option value="0">Без печати</option>
+      </select>
+    </div>
+  </div>
+  <div class="row-2">
+    <div class="form-group"><label>Цена листа бумаги, ₽</label><input type="number" id="pcPaper" step="0.01" placeholder="0" oninput="recalcPrintCalc()" /></div>
+    <div class="form-group"><label>Цена клика (за сторону), ₽</label><input type="number" id="pcClick" step="0.01" placeholder="0" oninput="recalcPrintCalc()" /></div>
+  </div>
+  <div class="form-group"><label>Наценка, %</label><input type="number" id="pcMarkup" step="1" placeholder="40" oninput="recalcPrintCalc()" /></div>
+  <div id="pcResult" class="client-info-box" style="margin-bottom:12px;"></div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('printCalcModal')">Отмена</button>
+    <button class="btn btn-primary" style="flex:1" onclick="applyPrintCalc()">Применить к позиции</button>
   </div>
 </div></div>
 
@@ -2960,6 +3011,108 @@ function selectMaterialForDraft(id) {
   updateDraftItem(idx, 'material_id', id);
 }
 
+/* --- Расчёт тиража: раскладка, листы, себестоимость, цена --- */
+let printCalcIndex = null;
+let printCalcResult = null;
+
+function parseFormat(v) {
+  const m = String(v || '').replace(',', '.').match(/(\d+(?:\.\d+)?)\s*[xх×*]\s*(\d+(?:\.\d+)?)/i);
+  return m ? { w: Number(m[1]), h: Number(m[2]) } : { w: 0, h: 0 };
+}
+
+function calcPerSheet(sheetW, sheetH, itemW, itemH, gap) {
+  const w = itemW + gap, h = itemH + gap;
+  if (!(w > 0) || !(h > 0)) return 0;
+  const straight = Math.floor(sheetW / w) * Math.floor(sheetH / h);
+  const turned = Math.floor(sheetW / h) * Math.floor(sheetH / w);
+  return Math.max(0, straight, turned);
+}
+
+function openPrintCalc(idx) {
+  const item = draftOrderItems[idx];
+  if (!item) return;
+  printCalcIndex = idx;
+  const dims = parseFormat(item.format);
+  document.getElementById('pcItemW').value = dims.w || '';
+  document.getElementById('pcItemH').value = dims.h || '';
+  document.getElementById('pcQty').value = Number(item.qty) > 0 ? item.qty : '';
+  document.getElementById('pcGap').value = localStorage.getItem('calc_gap') || '2';
+  document.getElementById('pcSetup').value = localStorage.getItem('calc_setup') || '3';
+  document.getElementById('pcClick').value = localStorage.getItem('calc_click') || '';
+  document.getElementById('pcPaper').value = localStorage.getItem('calc_paper') || '';
+  document.getElementById('pcMarkup').value = localStorage.getItem('calc_markup') || '40';
+  document.getElementById('pcSides').value = item.color === '4+4' ? '2' : (item.color === '4+0' ? '1' : '0');
+  recalcPrintCalc();
+  document.getElementById('printCalcModal').classList.add('open');
+}
+
+function recalcPrintCalc() {
+  const el = document.getElementById('pcResult');
+  if (!el) return;
+  const iw = Number(document.getElementById('pcItemW').value);
+  const ih = Number(document.getElementById('pcItemH').value);
+  const qty = Number(document.getElementById('pcQty').value);
+  const parts = String(document.getElementById('pcSheet').value || '320x450').split('x').map(Number);
+  const gap = Number(document.getElementById('pcGap').value) || 0;
+  const setup = Number(document.getElementById('pcSetup').value) || 0;
+  const sides = Number(document.getElementById('pcSides').value) || 0;
+  const paperPrice = Number(document.getElementById('pcPaper').value) || 0;
+  const clickPrice = Number(document.getElementById('pcClick').value) || 0;
+  const markup = Number(document.getElementById('pcMarkup').value) || 0;
+
+  if (!(iw > 0) || !(ih > 0) || !(qty > 0)) {
+    printCalcResult = null;
+    el.innerHTML = '<div style="color:var(--muted)">Укажите формат изделия (мм) и тираж</div>';
+    return;
+  }
+  const per = calcPerSheet(parts[0], parts[1], iw, ih, gap);
+  if (per <= 0) {
+    printCalcResult = null;
+    el.innerHTML = '<div style="color:var(--danger)">Изделие не помещается на выбранный лист</div>';
+    return;
+  }
+  const sheets = Math.ceil(qty / per);
+  const sheetsTotal = sheets + setup;
+  const clicks = sheetsTotal * sides;
+  const paperCost = sheetsTotal * paperPrice;
+  const printCost = clicks * clickPrice;
+  const cost = paperCost + printCost;
+  const price = Math.round(cost * (1 + markup / 100));
+  printCalcResult = { qty: qty, per: per, sheets: sheets, sheetsTotal: sheetsTotal, cost: cost, price: price };
+
+  el.innerHTML = `
+    <div class="pc-row"><span>Изделий на листе</span><b>${per}</b></div>
+    <div class="pc-row"><span>Листов на тираж</span><b>${sheets}</b></div>
+    <div class="pc-row"><span>Листов с приладкой (+${setup})</span><b>${sheetsTotal}</b></div>
+    <div class="pc-row"><span>Бумага: ${sheetsTotal} × ${paperPrice} ₽</span><b>${paperCost.toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row"><span>Печать: ${clicks} клик. × ${clickPrice} ₽</span><b>${printCost.toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row pc-total"><span>Себестоимость</span><b>${cost.toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row"><span>Наценка ${markup}%</span><b>${(price - cost).toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row pc-total"><span>Цена клиенту</span><b style="color:var(--primary)">${price.toLocaleString('ru-RU')} ₽</b></div>`;
+}
+
+function applyPrintCalc() {
+  const idx = printCalcIndex;
+  const r = printCalcResult;
+  if (idx === null || !r) return alert('Нечего применять — укажите формат изделия и тираж');
+  const item = draftOrderItems[idx];
+  if (!item) return;
+  item.qty = r.qty;
+  item.spent_sheets = r.sheetsTotal;
+  item.is_fixed_sum = true;
+  item.sum = r.price;
+  item.price = r.qty > 0 ? (r.price / r.qty) : 0;
+  localStorage.setItem('calc_gap', document.getElementById('pcGap').value);
+  localStorage.setItem('calc_setup', document.getElementById('pcSetup').value);
+  localStorage.setItem('calc_click', document.getElementById('pcClick').value);
+  localStorage.setItem('calc_paper', document.getElementById('pcPaper').value);
+  localStorage.setItem('calc_markup', document.getElementById('pcMarkup').value);
+  closeModal('printCalcModal');
+  printCalcIndex = null;
+  printCalcResult = null;
+  renderDraftItems();
+}
+
 function renderDraftItems() {
   const container = document.getElementById('orderItemsContainer');
   const isBoss = ['admin', 'boss'].includes(state.user.role);
@@ -3035,6 +3188,9 @@ function renderDraftItems() {
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Расход материала (0 - не списывать)</label><input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /></div>
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Итоговая сумма позиции</label><div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">${currentSum.toLocaleString('ru-RU')} ₽</div></div>
+      </div>
+      <div style="margin-bottom:8px">
+        <button type="button" class="btn btn-sm btn-outline" style="width:100%" onclick="openPrintCalc(${idx})">📐 Рассчитать тираж (листы, себестоимость, цена)</button>
       </div>
       <div class="form-group" style="margin-bottom:0;"><label style="font-size:11px;color:var(--muted)">Комментарий к позиции</label><textarea placeholder="Детали по этой позиции..." rows="1" oninput="this.style.height = '';this.style.height = this.scrollHeight + 'px'; updateDraftItem(${idx}, 'comment', this.value)">${item.comment || ''}</textarea></div>
     </div>`;
