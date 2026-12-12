@@ -55,8 +55,8 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .logo-wrapper{display:inline-block;transition:transform .3s ease;cursor:pointer}
 .logo-wrapper:hover{transform:scale(1.05);animation:cmyk-glow 2s infinite linear}
 @keyframes cmyk-glow{0%{filter:drop-shadow(0 0 6px #00AEEF)}25%{filter:drop-shadow(0 0 6px #EC008C)}50%{filter:drop-shadow(0 0 6px #FFF200)}75%{filter:drop-shadow(0 0 6px #231F20)}100%{filter:drop-shadow(0 0 6px #00AEEF)}}
-.login-logo{height:60px;margin-bottom:10px;}
-.header-logo{height:38px; margin-right: 10px;}
+.login-logo{height:60px;margin-bottom:10px; background: white; border-radius: 8px; padding: 4px;}
+.header-logo{height:32px; background: white; border-radius: 6px; padding: 2px;}
 header{background:linear-gradient(135deg,var(--primary-dark),var(--primary));color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;box-shadow:0 2px 8px rgba(0,0,0,.12)}
 .header-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .header-left{display:flex;align-items:center;gap:10px}
@@ -142,15 +142,15 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 @keyframes spin { 100% { transform: rotate(360deg); } }
 
 /* Стили для Канбан-доски */
-.kanban-board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 20px; align-items: flex-start; min-height: 60vh; }
-.kanban-col { background: var(--bg); border-radius: 12px; min-width: 280px; width: 280px; flex-shrink: 0; padding: 10px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); }
-.kanban-col-header { font-weight: 800; font-size: 14px; text-transform: uppercase; color: var(--text); padding-bottom: 8px; border-bottom: 2px solid var(--border); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center;}
-.kanban-card { background: var(--card); padding: 12px; border-radius: 8px; border: 1px solid var(--border); box-shadow: 0 2px 4px rgba(0,0,0,0.05); cursor: grab; user-select: none; }
+.kanban-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 20px; align-items: flex-start; min-height: 60vh; }
+.kanban-col { background: var(--bg); border-radius: 10px; min-width: 220px; max-width: 220px; flex-shrink: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); }
+.kanban-col-header { font-weight: 800; font-size: 12px; text-transform: uppercase; color: var(--text); padding-bottom: 6px; border-bottom: 2px solid var(--border); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center;}
+.kanban-card { background: var(--card); padding: 10px; border-radius: 6px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(0,0,0,0.05); cursor: grab; user-select: none; }
 .kanban-card:active { cursor: grabbing; }
 .kanban-card.dragging { opacity: 0.5; }
-.kanban-card-title { font-weight: bold; font-size: 14px; margin-bottom: 4px; color: var(--primary); }
-.kanban-card-client { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-.kanban-card-meta { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+.kanban-card-title { font-weight: bold; font-size: 13px; margin-bottom: 2px; color: var(--primary); }
+.kanban-card-client { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.kanban-card-meta { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
 </style>
 </head>
 <body>
@@ -286,22 +286,41 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
   <!-- НОВАЯ ВКЛАДКА КАНБАН -->
   <section id="tab-kanban" class="hidden">
+    <div class="filter-panel" style="margin-bottom:12px;">
+      <div class="filter-row">
+        <select id="kanbanFilterManager" onchange="renderKanban()"><option value="ALL">Все менеджеры</option></select>
+        <select id="kanbanFilterDay" onchange="renderKanban()">
+          <option value="ALL">Все сроки</option>
+          <option value="today">Сегодня</option>
+          <option value="tomorrow">Завтра</option>
+          <option value="overdue">Просроченные</option>
+        </select>
+      </div>
+      <div class="filter-row">
+        <input type="text" id="kanbanSearch" placeholder="Поиск по номеру или клиенту..." oninput="renderKanban()" style="flex:1;" />
+      </div>
+    </div>
+
     <div class="kanban-board" id="kanbanBoard">
+      <!-- В ПЕЧАТЬ (in_queue) -->
       <div class="kanban-col">
-        <div class="kanban-col-header">Согласование <span id="kanban-count-new" class="badge">0</span></div>
-        <div class="kanban-col-body" id="kanban-new" data-status="new"></div>
+        <div class="kanban-col-header">В печать <span id="kanban-count-in_queue" class="badge">0</span></div>
+        <div class="kanban-col-body" id="kanban-in_queue" data-status="in_queue"></div>
       </div>
-      <div class="kanban-col">
-        <div class="kanban-col-header">В печати <span id="kanban-count-in_work" class="badge">0</span></div>
-        <div class="kanban-col-body" id="kanban-in_work" data-status="in_work"></div>
-      </div>
+      <!-- ПОСТОБРАБОТКА (post) -->
       <div class="kanban-col">
         <div class="kanban-col-header">Постобработка <span id="kanban-count-post" class="badge">0</span></div>
         <div class="kanban-col-body" id="kanban-post" data-status="post"></div>
       </div>
+      <!-- ГОТОВ (ready) -->
       <div class="kanban-col">
-        <div class="kanban-col-header">Готово <span id="kanban-count-ready" class="badge">0</span></div>
+        <div class="kanban-col-header">Готов <span id="kanban-count-ready" class="badge">0</span></div>
         <div class="kanban-col-body" id="kanban-ready" data-status="ready"></div>
+      </div>
+      <!-- ОТДАН (issued) -->
+      <div class="kanban-col">
+        <div class="kanban-col-header">Отдан <span id="kanban-count-issued" class="badge">0</span></div>
+        <div class="kanban-col-body" id="kanban-issued" data-status="issued"></div>
       </div>
     </div>
   </section>
@@ -491,7 +510,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div id="clientInfoPreview" class="client-info-box hidden"></div>
   </div>
 
-  <!-- ПОЛЕ: МЕНЕДЖЕР ЗАКАЗА -->
   <div class="form-group">
     <label>Менеджер заказа</label>
     <select id="ordManagerSelect"></select>
@@ -581,7 +599,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
       </select>
     </div>
   </div>
-  <div class="form-group"><label>Граммовка (для бумаги/картона)</label><input type="text" id="itemGrammage" placeholder="Например: 80гр, 250гр" /></div>
   <div class="toolbar" style="margin-bottom:0"><button class="btn btn-outline" style="flex:1" onclick="closeModal('itemModal')">Отмена</button><button class="btn btn-primary" style="flex:1" onclick="saveItem()">Сохранить</button></div>
 </div></div>
 
@@ -1033,8 +1050,12 @@ async function loadAllData(silent = false) {
     document.getElementById('headerSummary').textContent = `Заказов: ${state.orders.length} · Склад: ${state.materials.length}`;
     
     const managers = [...new Set(state.orders.map(o => o.manager))];
-    document.getElementById('ordFilterManager').innerHTML = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
+    const mgrOptions = '<option value="ALL">Все менеджеры</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
+    document.getElementById('ordFilterManager').innerHTML = mgrOptions;
     document.getElementById('ordFilterManager').value = managers.includes(currentManagerFilter) ? currentManagerFilter : 'ALL';
+    
+    // Заполняем фильтры для Канбана
+    document.getElementById('kanbanFilterManager').innerHTML = mgrOptions;
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList(); renderKanban();
     applyOrdersScale();
@@ -1061,12 +1082,39 @@ function switchTab(tab) {
 
 // --- ЛОГИКА КАНБАН-ДОСКИ ---
 function renderKanban() {
-  const cols = ['new', 'in_work', 'post', 'ready'];
+  const cols = ['in_queue', 'post', 'ready', 'issued'];
   
   // Очищаем колонки
   cols.forEach(c => { document.getElementById(`kanban-${c}`).innerHTML = ''; });
 
-  const kanbanOrders = state.orders.filter(o => cols.includes(o.status));
+  const filterMgr = document.getElementById('kanbanFilterManager').value;
+  const filterDay = document.getElementById('kanbanFilterDay').value;
+  const filterQuery = document.getElementById('kanbanSearch').value.toLowerCase().trim();
+
+  const today = new Date(); today.setHours(0,0,0,0);
+  const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const kanbanOrders = state.orders.filter(o => {
+    // 1. Фильтр по менеджеру
+    if (filterMgr !== 'ALL' && o.manager !== filterMgr) return false;
+    
+    // 2. Поиск
+    if (filterQuery) {
+        const cName = o.clients ? o.clients.name.toLowerCase() : '';
+        if (!o.number.toLowerCase().includes(filterQuery) && !cName.includes(filterQuery)) return false;
+    }
+
+    // 3. Фильтр по дате
+    if (o.due_date) {
+      const dueDate = new Date(o.due_date + 'T00:00:00');
+      if (filterDay === 'today' && dueDate.getTime() !== today.getTime()) return false;
+      if (filterDay === 'tomorrow' && dueDate.getTime() !== tomorrow.getTime()) return false;
+      if (filterDay === 'overdue' && (dueDate < today || ['ready', 'issued'].includes(o.status))) return false;
+    } else if (filterDay !== 'ALL') { return false; }
+
+    // 4. Показываем только те, что есть в колонках
+    return cols.includes(o.status);
+  });
 
   kanbanOrders.forEach(o => {
     const colId = `kanban-${o.status}`;
@@ -1091,7 +1139,6 @@ function renderKanban() {
     `;
     // Клик по карточке открывает заказ на редактирование
     card.onclick = (e) => {
-        // Если это было перетаскивание, не открываем
         if (e.target.closest('.kanban-card').classList.contains('dragging')) return;
         openOrderModal(o.id);
     };
@@ -1105,7 +1152,7 @@ function renderKanban() {
     if (badge) badge.textContent = count;
   });
 
-  // Инициализация Sortable для каждой колонки (только 1 раз, поэтому проверяем)
+  // Инициализация Sortable для каждой колонки
   cols.forEach(c => {
     const el = document.getElementById(`kanban-${c}`);
     if (!el.classList.contains('sortable-initialized')) {
@@ -1132,19 +1179,20 @@ async function handleKanbanDrop(orderId, newStatus) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order) return;
 
-  // Если перетащили в тот же статус, ничего не делаем
   if (order.status === newStatus) return;
 
   try {
     // 1. Обновляем сам заказ
     await db.from('orders').update({ status: newStatus }).eq('id', orderId);
     
-    // 2. Обновляем все позиции этого заказа
-    await db.from('order_items').update({ status: newStatus }).eq('order_id', orderId).neq('status', 'stop'); // Не трогаем стопы
+    // 2. Обновляем все позиции этого заказа (кроме стопов)
+    let itemUpdateData = { status: newStatus };
+    if (newStatus === 'in_queue') itemUpdateData.status = 'in_queue'; // "В печать" = статус in_queue
+    await db.from('order_items').update(itemUpdateData).eq('order_id', orderId).neq('status', 'stop');
 
     // 3. Пишем в лог
     await db.from('journal_logs').insert([{ 
-        log_text: `Канбан: Заказ №${order.number} перемещен в "${stTranslate[newStatus]}"`, 
+        log_text: `Канбан: Заказ №${order.number} перемещен в "${stTranslate[newStatus] || newStatus}"`, 
         author_name: state.user.name 
     }]);
 
@@ -1154,7 +1202,7 @@ async function handleKanbanDrop(orderId, newStatus) {
     window.scrollTo(0, scrollY);
   } catch (err) {
     alert('Ошибка при перемещении: ' + err.message);
-    await loadAllData(true); // Откатываем визуально
+    await loadAllData(true);
   }
 }
 // --- КОНЕЦ ЛОГИКИ КАНБАН ---
@@ -1741,7 +1789,6 @@ function openOrderModal(id = null) {
   datalist.innerHTML = state.clients.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
   const taComment = document.getElementById('ordComment');
 
-  // ФИЛЬТРУЕМ ТОЛЬКО МЕНЕДЖЕРОВ
   const managerSelect = document.getElementById('ordManagerSelect');
   const managers = state.staffList.filter(s => s.role === 'manager');
   managerSelect.innerHTML = managers.map(m => `<option value="${m.name}">${m.name}</option>`).join('');
@@ -1756,7 +1803,7 @@ function openOrderModal(id = null) {
     const client = state.clients.find(c => c.id === o.client_id);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = o.client_id || '';
-    // Устанавливаем менеджера заказа (если его нет в списке, добавим принудительно)
+    // Устанавливаем менеджера заказа
     if (!managers.find(m => m.name === o.manager) && o.manager) {
         managerSelect.innerHTML += `<option value="${o.manager}">${o.manager}</option>`;
     }
@@ -1770,7 +1817,6 @@ function openOrderModal(id = null) {
     taComment.value = ''; 
     document.getElementById('ordClientSearch').value = '';
     document.getElementById('ordClient').value = '';
-    // По умолчанию ставим текущего пользователя, если он менеджер
     if (managers.find(m => m.name === state.user.name)) {
         managerSelect.value = state.user.name;
     }
@@ -1851,10 +1897,7 @@ function renderDraftItems() {
   else if (isProd) allowedStatuses = ['in_work', 'post', 'ready', 'issued', 'stop'];
 
   container.innerHTML = draftOrderItems.map((item, idx) => {
-    const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => {
-        const g = m.grammage ? ` (${m.grammage})` : '';
-        return `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}${g}</option>`;
-    }).join('');
+    const matOptions = '<option value="">-- Без материала --</option>' + state.materials.map(m => `<option value="${m.id}" ${m.id===item.material_id?'selected':''}>${m.name}</option>`).join('');
     
     let stOptions = '';
     Object.entries(stTranslate).forEach(([k,v]) => {
@@ -2209,10 +2252,10 @@ function downloadExcel() {
 
 function downloadStockExcel() {
     if (!state.materials.length) return alert('Склад пуст');
-    let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; csvContent += "Название;Категория;Остаток;Ед.изм.;Мин. остаток;Граммовка;Статус\n";
+    let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; csvContent += "Название;Категория;Остаток;Ед.изм.;Мин. остаток;Статус\n";
     state.materials.forEach(m => {
         const status = Number(m.qty) <= Number(m.min_qty) ? 'МАЛО' : 'ОК';
-        const row = [`"${m.name}"`, `"${m.category || 'Бумага и картон'}"`, m.qty, `"${m.unit || 'лист'}"`, m.min_qty, `"${m.grammage || ''}"`, status].join(";");
+        const row = [`"${m.name}"`, `"${m.category || 'Бумага и картон'}"`, m.qty, `"${m.unit || 'лист'}"`, m.min_qty, status].join(";");
         csvContent += row + "\n";
     });
     const encodedUri = encodeURI(csvContent); const link = document.createElement("a");
@@ -2316,16 +2359,15 @@ function renderStock() {
   const groups = {}; filtered.forEach(m => { const cat = m.category || 'Бумага и картон'; if (!groups[cat]) groups[cat] = []; groups[cat].push(m); });
   el.innerHTML = Object.entries(groups).map(([cat, mats]) => `<div class="cat-header">${cat}</div>${mats.map(m => { 
       const isLow = Number(m.qty) <= Number(m.min_qty); 
-      const gStr = m.grammage ? ` <span style="font-size:12px; font-weight:normal; color:var(--warning)">(${m.grammage})</span>` : '';
-      return `<div class="card ${isLow?'low-stock':''}"><div class="item-top"><div><strong>${m.name}</strong>${gStr}</div><span class="badge ${isLow?'badge-low':''}">${isLow?'МАЛО':'ОК'}</span></div><div style="font-size:18px;font-weight:700;margin-top:8px">${m.qty} <span style="font-size:12px;font-weight:normal;color:var(--muted)">${m.unit || 'лист'}. (Мин: ${m.min_qty})</span></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn btn-sm btn-primary" onclick="openInventoryModal('${m.id}')">Инвентаризация</button><button class="btn btn-sm btn-outline" onclick="openItemModal('${m.id}')">Изменить</button></div></div>`; 
+      return `<div class="card ${isLow?'low-stock':''}"><div class="item-top"><div><strong>${m.name}</strong></div><span class="badge ${isLow?'badge-low':''}">${isLow?'МАЛО':'ОК'}</span></div><div style="font-size:18px;font-weight:700;margin-top:8px">${m.qty} <span style="font-size:12px;font-weight:normal;color:var(--muted)">${m.unit || 'лист'}. (Мин: ${m.min_qty})</span></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn btn-sm btn-primary" onclick="openInventoryModal('${m.id}')">Инвентаризация</button><button class="btn btn-sm btn-outline" onclick="openItemModal('${m.id}')">Изменить</button></div></div>`; 
   }).join('')}`).join('');
 }
 
 function autoSelectUnit(category) { const unitSelect = document.getElementById('itemUnit'); if (category === 'Плёнка для ламинации') unitSelect.value = 'рулон'; else if (category === 'Тонеры' || category === 'Расходники') unitSelect.value = 'шт'; else unitSelect.value = 'лист'; }
 
 function openItemModal(id = null) {
-  if (id) { const m = state.materials.find(x => x.id === id); document.getElementById('editItemId').value = m.id; document.getElementById('itemName').value = m.name; document.getElementById('itemCategory').value = m.category; document.getElementById('itemMinQty').value = m.min_qty; document.getElementById('itemUnit').value = m.unit || 'лист'; document.getElementById('itemGrammage').value = m.grammage || ''; } 
-  else { document.getElementById('editItemId').value = ''; document.getElementById('itemName').value = ''; document.getElementById('itemCategory').value = 'Бумага и картон'; document.getElementById('itemMinQty').value = ''; document.getElementById('itemUnit').value = 'лист'; document.getElementById('itemGrammage').value = ''; }
+  if (id) { const m = state.materials.find(x => x.id === id); document.getElementById('editItemId').value = m.id; document.getElementById('itemName').value = m.name; document.getElementById('itemCategory').value = m.category; document.getElementById('itemMinQty').value = m.min_qty; document.getElementById('itemUnit').value = m.unit || 'лист'; } 
+  else { document.getElementById('editItemId').value = ''; document.getElementById('itemName').value = ''; document.getElementById('itemCategory').value = 'Бумага и картон'; document.getElementById('itemMinQty').value = ''; document.getElementById('itemUnit').value = 'лист'; }
   document.getElementById('itemModal').classList.add('open');
 }
 
@@ -2335,8 +2377,7 @@ async function saveItem() {
       name: document.getElementById('itemName').value.trim(), 
       category: document.getElementById('itemCategory').value, 
       min_qty: Number(document.getElementById('itemMinQty').value), 
-      unit: document.getElementById('itemUnit').value,
-      grammage: document.getElementById('itemGrammage').value.trim()
+      unit: document.getElementById('itemUnit').value
   };
   if (!data.name) return alert('Введите название');
   if (id) { const { error } = await db.from('materials').update(data).eq('id', id); if(error) return alert(error.message); } 
