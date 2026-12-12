@@ -157,6 +157,43 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .kanban-card-client { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
 .kanban-card-meta { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
 .kanban-card-items { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--text); line-height: 1.3; }
+
+/* ===== ВИД ЗАКАЗОВ «СПИСОК» (СТРОКИ, КАК В 1С / EXCEL) ===== */
+.orders-table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: auto; max-height: calc(100vh - 200px); max-height: calc(100dvh - 200px); min-height: 240px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.orders-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.orders-table thead th { position: sticky; top: 0; z-index: 2; background: var(--card); text-align: left; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); padding: 9px 8px; border-bottom: 2px solid var(--border); white-space: nowrap; user-select: none; }
+.orders-table thead th.sortable { cursor: pointer; }
+.orders-table thead th.sortable:hover { color: var(--primary); }
+.orders-table thead th .sort-arrow { color: var(--primary); font-size: 10px; margin-left: 2px; }
+.orders-table tbody td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.orders-table tbody tr { cursor: pointer; transition: background .15s; }
+.orders-table tbody tr:hover { background: var(--nav-active-bg); }
+.orders-table tbody tr.row-paid { background: rgba(34,197,94,.07); }
+.orders-table tbody tr.row-paid:hover { background: rgba(34,197,94,.16); }
+.orders-table tbody tr.row-stop { background: rgba(239,68,68,.08); }
+.orders-table tbody tr.row-stop:hover { background: rgba(239,68,68,.18); }
+.orders-table .cell-check { width: 34px; text-align: center; }
+.orders-table .cell-check input { width: 18px; height: 18px; margin: 0; cursor: pointer; }
+.orders-table .cell-num { font-weight: 800; color: var(--primary); }
+.orders-table .cell-sum { text-align: right; font-weight: 800; }
+.orders-table .cell-status .status-badge { font-size: 11px; padding: 3px 8px; }
+.orders-table .ell { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.orders-table .items-count { font-size: 11px; color: var(--muted); margin-left: 4px; }
+.orders-table .due-overdue { color: var(--danger); font-weight: 700; }
+.orders-table .due-today { color: var(--warning); font-weight: 700; }
+.orders-table .pay-yes { color: var(--success); font-weight: 700; }
+.orders-table .pay-no { color: var(--muted); font-weight: 600; }
+.orders-table .pay-mini { display: none; }
+@media (max-width: 900px) { .orders-table .col-items, .orders-table .col-manager { display: none; } }
+@media (max-width: 640px) {
+  .orders-table-wrap { max-height: calc(100vh - 250px); max-height: calc(100dvh - 250px); }
+  .orders-table { font-size: 12px; }
+  .orders-table thead th, .orders-table tbody td { padding: 6px; }
+  .orders-table .ell { max-width: 120px; }
+  .orders-table .pay-full { display: none; }
+  .orders-table .pay-mini { display: inline; }
+  .orders-table .col-paid { text-align: center; }
+}
 </style>
 </head>
 <body>
@@ -280,14 +317,21 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         <button class="btn btn-outline btn-sm" id="btnTemplates" style="flex:1" onclick="openTemplatesModal()">📋 Шаблоны</button>
       </div>
 
-      <div class="filter-row" style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px; justify-content: flex-end; align-items: center;">
-        <span style="font-size:12px; color:var(--muted); margin-right:8px;">Масштаб карточек:</span>
+      <div class="filter-row" style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px; align-items: center;">
+        <span style="font-size:12px; color:var(--muted); margin-right:4px;">Вид:</span>
+        <button class="btn btn-sm btn-primary" onclick="setOrdersView('cards')" id="viewBtnCards">🗂 Карточки</button>
+        <button class="btn btn-sm btn-outline" onclick="setOrdersView('table')" id="viewBtnTable">☰ Список</button>
+      </div>
+
+      <div class="filter-row" style="justify-content: flex-end; align-items: center;">
+        <span id="scaleLabel" style="font-size:12px; color:var(--muted); margin-right:8px;">Масштаб карточек:</span>
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('1')" id="scaleBtn-1">100%</button>
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('0.8')" id="scaleBtn-08">80%</button>
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('0.65')" id="scaleBtn-065">65%</button>
       </div>
     </div>
     <div id="ordersList"></div>
+    <div id="ordersTableView" class="hidden"></div>
   </section>
 
   <!-- ВКЛАДКА КАНБАН -->
@@ -797,11 +841,163 @@ function applyOrdersScale() {
   const scale = localStorage.getItem('crm_orders_scale') || '1';
   const list = document.getElementById('ordersList');
   if (list) list.style.zoom = scale;
+  const ordersTable = document.getElementById('ordersTable');
+  if (ordersTable) ordersTable.style.zoom = scale;
   ['1', '0.8', '0.65'].forEach(s => {
     const idStr = s.replace('.', '');
     const btn = document.getElementById('scaleBtn-' + idStr);
     if (btn) { if (s === scale) { btn.classList.remove('btn-outline'); btn.classList.add('btn-primary'); } else { btn.classList.remove('btn-primary'); btn.classList.add('btn-outline'); } }
   });
+}
+
+/* ===== ВИД ЗАКАЗОВ: КАРТОЧКИ / СПИСОК (СТРОКИ) ===== */
+const ORDERS_VIEW_KEY = 'crm_orders_view';
+const ORDERS_SORT_KEY = 'crm_orders_sort';
+const ST_CLASS_MAP = { new:'st-new', in_queue:'st-queue', in_work:'st-inwork', post:'st-post', ready:'st-ready', issued:'st-issued', stop:'st-stop' };
+
+function escapeHtml(str) {
+  return String(str === null || str === undefined ? '' : str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function getOrdersView() {
+  return localStorage.getItem(ORDERS_VIEW_KEY) === 'table' ? 'table' : 'cards';
+}
+
+function setOrdersView(view) {
+  localStorage.setItem(ORDERS_VIEW_KEY, view === 'table' ? 'table' : 'cards');
+  applyOrdersView();
+  renderOrders();
+}
+
+function applyOrdersView() {
+  const view = getOrdersView();
+  const list = document.getElementById('ordersList');
+  const tableView = document.getElementById('ordersTableView');
+  if (list) list.classList.toggle('hidden', view !== 'cards');
+  if (tableView) tableView.classList.toggle('hidden', view !== 'table');
+  const bCards = document.getElementById('viewBtnCards');
+  const bTable = document.getElementById('viewBtnTable');
+  if (bCards) bCards.className = 'btn btn-sm ' + (view === 'cards' ? 'btn-primary' : 'btn-outline');
+  if (bTable) bTable.className = 'btn btn-sm ' + (view === 'table' ? 'btn-primary' : 'btn-outline');
+  const scaleLabel = document.getElementById('scaleLabel');
+  if (scaleLabel) scaleLabel.textContent = view === 'table' ? 'Масштаб списка:' : 'Масштаб карточек:';
+}
+
+function getOrdersSort() {
+  try {
+    const raw = localStorage.getItem(ORDERS_SORT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.key ? parsed : null;
+  } catch (e) { return null; }
+}
+
+function setOrdersSort(key) {
+  const cur = getOrdersSort();
+  const dir = (cur && cur.key === key) ? (cur.dir === 'asc' ? 'desc' : 'asc') : 'asc';
+  localStorage.setItem(ORDERS_SORT_KEY, JSON.stringify({ key: key, dir: dir }));
+  renderOrders();
+}
+
+function sortOrdersForTable(orders) {
+  const sort = getOrdersSort();
+  if (!sort) return orders;
+  const statusOrder = ['new', 'in_queue', 'in_work', 'post', 'ready', 'issued', 'stop'];
+  const val = (o) => {
+    switch (sort.key) {
+      case 'number': return parseInt(String(o.number).replace(/\D/g, '')) || 0;
+      case 'client': return (o.clients ? o.clients.name : '').toLowerCase();
+      case 'status': return statusOrder.indexOf(o.status);
+      case 'sum': return (o.order_items || []).reduce((a, i) => a + Number(i.sum || 0), 0);
+      case 'paid': return o.is_paid ? 1 : 0;
+      case 'due': return (o.due_date || '9999-12-31') + ' ' + (o.due_time || '99:99');
+      case 'manager': return (o.manager || '').toLowerCase();
+      default: return '';
+    }
+  };
+  const dir = sort.dir === 'desc' ? -1 : 1;
+  return orders.slice().sort((a, b) => {
+    const va = val(a), vb = val(b);
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+    return String(va).localeCompare(String(vb), 'ru') * dir;
+  });
+}
+
+function getOrderStatusDisplay(o) {
+  const items = o.order_items || [];
+  if (items.length > 1) {
+    const statuses = items.map(i => i.status);
+    const mixed = !statuses.every(s => s === 'ready') && !statuses.every(s => s === 'issued') && !statuses.includes('stop');
+    if (mixed) return { mixed: true, label: 'Смешанный' };
+  }
+  return { mixed: false, label: stTranslate[o.status] || o.status };
+}
+
+function getOrderDueMeta(o) {
+  if (!o.due_date) return { text: '—', cls: '' };
+  const d = new Date(o.due_date + 'T00:00:00');
+  const timeStr = o.due_time ? o.due_time.slice(0, 5) : '';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const isDone = ['ready', 'issued'].includes(o.status);
+  let cls = '';
+  if (!isDone && d < today) cls = 'due-overdue';
+  else if (!isDone && d.getTime() === today.getTime()) cls = 'due-today';
+  return { text: d.toLocaleDateString('ru-RU') + (timeStr ? ' ' + timeStr : ''), cls: cls };
+}
+
+function buildOrdersTableHtml(orders) {
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
+  const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
+  const canSelect = isManager || isProd;
+  const sort = getOrdersSort();
+  const sorted = sortOrdersForTable(orders);
+  const arrow = (key) => (sort && sort.key === key) ? `<span class="sort-arrow">${sort.dir === 'asc' ? '▲' : '▼'}</span>` : '';
+  const th = (key, label, extraCls) => `<th class="sortable ${extraCls || ''}" onclick="setOrdersSort('${key}')">${label} ${arrow(key)}</th>`;
+
+  const rows = sorted.map(o => {
+    const items = (o.order_items || []).slice().sort((a, b) => a.seq - b.seq);
+    const total = items.reduce((acc, i) => acc + Number(i.sum || 0), 0);
+    const st = getOrderStatusDisplay(o);
+    const due = getOrderDueMeta(o);
+    const isSelected = selectedOrders.includes(o.id);
+    const names = items.map(i => i.item_name || 'Без названия');
+    const shortNames = names.length ? (names.slice(0, 2).join(', ') + (names.length > 2 ? ' …' : '')) : '—';
+    const fullNames = names.length ? names.map((n, i) => (i + 1) + '. ' + n).join('\n') : '—';
+    const clientName = o.clients ? o.clients.name : 'Без клиента';
+    const statusHtml = st.mixed
+      ? `<span class="status-badge" style="background:var(--bg); border:1px solid var(--border); color:var(--muted);">${st.label}</span>`
+      : `<span class="status-badge ${ST_CLASS_MAP[o.status] || ''}">${st.label}</span>`;
+    return `<tr class="orders-row${o.is_paid ? ' row-paid' : ''}${o.status === 'stop' ? ' row-stop' : ''}" onclick="openOrderCardModal('${o.id}')">
+      <td class="cell-check" onclick="event.stopPropagation()">${canSelect ? `<input type="checkbox" ${isSelected ? 'checked' : ''} onchange="toggleOrderSelection('${o.id}')" title="Выбрать заказ">` : ''}</td>
+      <td class="cell-num">${escapeHtml(o.number)}</td>
+      <td class="cell-client"><span class="ell" title="${escapeHtml(clientName)}">${escapeHtml(clientName)}</span></td>
+      <td class="cell-status col-status">${statusHtml}</td>
+      <td class="col-items"><span class="ell" title="${escapeHtml(fullNames)}">${escapeHtml(shortNames)}</span><span class="items-count">${items.length} поз.</span></td>
+      <td class="cell-sum">${total.toLocaleString('ru-RU')} ₽</td>
+      <td class="col-paid">${o.is_paid ? '<span class="pay-yes pay-full">✓ Оплачен</span><span class="pay-yes pay-mini">✓</span>' : '<span class="pay-no pay-full">Не оплачен</span><span class="pay-no pay-mini">✗</span>'}</td>
+      <td class="cell-due ${due.cls}">${due.text}</td>
+      <td class="col-manager"><span class="ell" style="max-width:120px" title="${escapeHtml(o.manager || '')}">${escapeHtml(o.manager || '—')}</span></td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="orders-table-wrap">
+    <table class="orders-table" id="ordersTable">
+      <thead><tr>
+        <th class="cell-check"></th>
+        ${th('number', '№')}
+        ${th('client', 'Клиент')}
+        ${th('status', 'Статус', 'col-status')}
+        <th class="col-items">Изделия</th>
+        ${th('sum', 'Сумма', 'cell-sum')}
+        ${th('paid', 'Оплата', 'col-paid')}
+        ${th('due', 'Сдать')}
+        ${th('manager', 'Менеджер', 'col-manager')}
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
 }
 
 function setKanbanScale(scale) { localStorage.setItem('crm_kanban_scale', scale); applyKanbanScale(); syncKanbanScrollUI(); }
@@ -841,7 +1037,7 @@ function applyLogoSrc() {
   if (logoEl) { logoEl.src = isDynamo ? LOGO_DYNAMO : LOGO_DEFAULT; if (isDynamo) logoEl.style.filter = 'drop-shadow(0 0 4px rgba(255,255,255,0.5))'; else logoEl.style.filter = 'none'; }
 }
 
-initTheme(); applyLogoSrc(); applyOrdersScale(); applyKanbanScale();
+initTheme(); applyLogoSrc(); applyOrdersScale(); applyKanbanScale(); applyOrdersView();
 
 function maskDate(input) { let val = input.value.replace(/\D/g, ''); if (val.length > 8) val = val.slice(0, 8); let formatted = ''; if (val.length > 0) formatted += val.slice(0, 2); if (val.length > 2) formatted += '.' + val.slice(2, 4); if (val.length > 4) formatted += '.' + val.slice(4, 8); input.value = formatted; }
 function syncDatePicker(picker) { if (!picker.value) return; const parts = picker.value.split('-'); document.getElementById('ordDueDate').value = `${parts[2]}.${parts[1]}.${parts[0]}`; }
@@ -1855,9 +2051,25 @@ function renderOrders() {
   updateBulkActionsUI();
 
   const list = document.getElementById('ordersList');
-  if (!filtered.length) { list.innerHTML = '<div class="empty">Заказов нет</div>'; return; }
+  const tableView = document.getElementById('ordersTableView');
+  const ordersView = getOrdersView();
 
-  list.innerHTML = filtered.map(o => buildOrderCardHtml(o, { hideCheckbox: false })).join('');
+  if (!filtered.length) {
+    list.innerHTML = '';
+    tableView.innerHTML = '';
+    const emptyHtml = '<div class="empty">Заказов нет</div>';
+    if (ordersView === 'table') { tableView.innerHTML = emptyHtml; } else { list.innerHTML = emptyHtml; }
+    return;
+  }
+
+  if (ordersView === 'table') {
+    list.innerHTML = '';
+    tableView.innerHTML = buildOrdersTableHtml(filtered);
+    applyOrdersScale();
+  } else {
+    tableView.innerHTML = '';
+    list.innerHTML = filtered.map(o => buildOrderCardHtml(o, { hideCheckbox: false })).join('');
+  }
 }
 
 function toggleOrderSelection(id) {
