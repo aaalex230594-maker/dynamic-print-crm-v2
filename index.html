@@ -482,11 +482,14 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <div class="modal-backdrop" id="clientsModal"><div class="modal">
   <h3 style="margin-top:0">Клиенты</h3>
-  <div style="display:flex;gap:8px;margin-bottom:12px; flex-wrap:wrap;">
+  <!-- ИЗМЕНЕНА ВЕРСТКА ДОБАВЛЕНИЯ КЛИЕНТА -->
+  <div style="display:flex;gap:8px;margin-bottom:8px; flex-wrap:wrap;">
     <input type="text" id="newClientName" placeholder="Название" style="flex:1; min-width:120px;"/>
-    <input type="text" id="newClientPhone" placeholder="Телефон" style="width:130px"/>
-    <select id="newClientManager" style="width:150px"></select>
-    <button class="btn btn-primary" onclick="createNewClient(true)">Добавить</button>
+    <input type="text" id="newClientPhone" placeholder="Телефон" style="width:120px"/>
+  </div>
+  <div style="display:flex;gap:8px;margin-bottom:12px;">
+    <select id="newClientManager" style="flex:1;"></select>
+    <button class="btn btn-primary" onclick="createNewClient(true)" style="white-space:nowrap;">Добавить</button>
   </div>
   <div id="clientsList" style="max-height:50vh;overflow-y:auto"></div>
   <button class="btn btn-outline" style="width:100%;margin-top:12px" onclick="closeModal('clientsModal')">Закрыть</button>
@@ -2032,7 +2035,18 @@ function downloadAnalyticsExcel() {
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
 }
 
-function openClientsModal() { const isManager = ['admin', 'boss', 'manager'].includes(state.user.role); if (!isManager) return alert('У вас нет прав.'); renderClientsList(); document.getElementById('clientsModal').classList.add('open'); }
+function openClientsModal() { 
+  const isManager = ['admin', 'boss', 'manager'].includes(state.user.role); if (!isManager) return alert('У вас нет прав.'); 
+  
+  // НОВОЕ: Заполняем список менеджеров для добавления
+  const managerSelect = document.getElementById('newClientManager');
+  const managers = state.staffList.filter(s => ['admin', 'boss', 'manager'].includes(s.role));
+  managerSelect.innerHTML = '<option value="">-- Менеджер (не выбран) --</option>' + managers.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+
+  renderClientsList(); 
+  document.getElementById('clientsModal').classList.add('open'); 
+}
+
 function renderClientsList() {
   const el = document.getElementById('clientsList'); if (!state.clients.length) { el.innerHTML = '<div class="empty">Справочник пуст</div>'; return; }
   el.innerHTML = state.clients.map(c => {
