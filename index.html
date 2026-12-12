@@ -159,13 +159,13 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .kanban-card-items { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--text); line-height: 1.3; }
 
 /* ===== ВИД ЗАКАЗОВ «СПИСОК» (СТРОКИ, КАК В 1С / EXCEL) ===== */
-.orders-table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: auto; max-height: calc(100vh - 200px); max-height: calc(100dvh - 200px); min-height: 240px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-.orders-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-.orders-table thead th { position: sticky; top: 0; z-index: 2; background: var(--card); text-align: left; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); padding: 9px 8px; border-bottom: 2px solid var(--border); white-space: nowrap; user-select: none; }
+.orders-table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: auto; max-height: calc(100vh - 200px); max-height: calc(100dvh - 200px); min-height: 240px; -webkit-overflow-scrolling: touch; }
+.orders-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.orders-table thead th { position: sticky; top: 0; z-index: 2; background: var(--card); text-align: left; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .3px; color: var(--muted); padding: 8px 7px; border-bottom: 2px solid var(--border); white-space: nowrap; user-select: none; }
 .orders-table thead th.sortable { cursor: pointer; }
 .orders-table thead th.sortable:hover { color: var(--primary); }
 .orders-table thead th .sort-arrow { color: var(--primary); font-size: 10px; margin-left: 2px; }
-.orders-table tbody td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.orders-table tbody td { padding: 6px 7px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
 .orders-table tbody tr { cursor: pointer; transition: background .15s; }
 .orders-table tbody tr:hover { background: var(--nav-active-bg); }
 .orders-table tbody tr.row-paid { background: rgba(34,197,94,.07); }
@@ -176,20 +176,38 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .orders-table .cell-check input { width: 18px; height: 18px; margin: 0; cursor: pointer; }
 .orders-table .cell-num { font-weight: 800; color: var(--primary); }
 .orders-table .cell-sum { text-align: right; font-weight: 800; }
-.orders-table .cell-status .status-badge { font-size: 11px; padding: 3px 8px; }
-.orders-table .ell { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.orders-table .items-count { font-size: 11px; color: var(--muted); margin-left: 4px; }
+.orders-table .cell-status .status-badge { font-size: 10px; padding: 2px 7px; }
+.orders-table .ell { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.orders-table .items-count { font-size: 10px; color: var(--muted); margin-left: 4px; }
 .orders-table .due-overdue { color: var(--danger); font-weight: 700; }
 .orders-table .due-today { color: var(--warning); font-weight: 700; }
 .orders-table .pay-yes { color: var(--success); font-weight: 700; }
 .orders-table .pay-no { color: var(--muted); font-weight: 600; }
 .orders-table .pay-mini { display: none; }
-@media (max-width: 900px) { .orders-table .col-items, .orders-table .col-manager { display: none; } }
+.orders-table .type-badge { display: inline-block; font-size: 10px; line-height: 1.4; padding: 0 5px; border-radius: 4px; border: 1px solid currentColor; margin-right: 3px; }
+.orders-table .type-own { color: var(--primary); }
+.orders-table .type-sub { color: var(--warning); }
+
+/* Переключатель вида заказов (Карточки / Список / Канбан) */
+.view-switch-bar { display: flex; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin-bottom: 12px; overflow-x: auto; }
+.view-switch-bar .vs-label { font-size: 12px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+.view-switch-bar .btn { white-space: nowrap; }
+
+/* В режиме списка таблица шире карточек — расширяем контейнер, фильтры оставляем узкими */
+body.orders-wide .container { max-width: 1600px; }
+body.orders-wide .bottom-nav { max-width: 1600px; }
+body.orders-wide #tab-orders .filter-panel { max-width: 1100px; }
+
+@media (max-width: 1279px) { .orders-table .col-items { display: none; } }
+@media (max-width: 1119px) { .orders-table .col-manager { display: none; } }
+@media (max-width: 999px) { .orders-table .col-created { display: none; } }
+@media (max-width: 859px) { .orders-table .col-printer { display: none; } }
+@media (max-width: 699px) { .orders-table .col-type { display: none; } }
 @media (max-width: 640px) {
   .orders-table-wrap { max-height: calc(100vh - 250px); max-height: calc(100dvh - 250px); }
   .orders-table { font-size: 12px; }
   .orders-table thead th, .orders-table tbody td { padding: 6px; }
-  .orders-table .ell { max-width: 120px; }
+  .orders-table .ell { max-width: 110px; }
   .orders-table .pay-full { display: none; }
   .orders-table .pay-mini { display: inline; }
   .orders-table .col-paid { text-align: center; }
@@ -259,6 +277,12 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
     <div><span style="font-size:13px;color:var(--muted)">Вы вошли как:</span> <strong id="activeStaffDisplay" style="color:var(--primary)"></strong></div>
     <span class="badge" id="activeStaffRole"></span>
   </div>
+  <div class="view-switch-bar" id="ordersViewSwitch">
+    <span class="vs-label">Вид:</span>
+    <button class="btn btn-sm btn-primary" id="viewBtnCards" onclick="setOrdersView('cards')">🗂 Карточки</button>
+    <button class="btn btn-sm btn-outline" id="viewBtnTable" onclick="setOrdersView('table')">☰ Список</button>
+    <button class="btn btn-sm btn-outline" id="viewBtnKanban" onclick="setOrdersView('kanban')">📋 Канбан</button>
+  </div>
 
   <section id="tab-orders">
     <div class="filter-panel">
@@ -317,13 +341,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
         <button class="btn btn-outline btn-sm" id="btnTemplates" style="flex:1" onclick="openTemplatesModal()">📋 Шаблоны</button>
       </div>
 
-      <div class="filter-row" style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px; align-items: center;">
-        <span style="font-size:12px; color:var(--muted); margin-right:4px;">Вид:</span>
-        <button class="btn btn-sm btn-primary" onclick="setOrdersView('cards')" id="viewBtnCards">🗂 Карточки</button>
-        <button class="btn btn-sm btn-outline" onclick="setOrdersView('table')" id="viewBtnTable">☰ Список</button>
-      </div>
-
-      <div class="filter-row" style="justify-content: flex-end; align-items: center;">
+      <div class="filter-row" style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px; justify-content: flex-end; align-items: center;">
         <span id="scaleLabel" style="font-size:12px; color:var(--muted); margin-right:8px;">Масштаб карточек:</span>
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('1')" id="scaleBtn-1">100%</button>
         <button class="btn btn-sm btn-outline" onclick="setOrdersScale('0.8')" id="scaleBtn-08">80%</button>
@@ -514,7 +532,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 
 <nav class="bottom-nav hidden" id="mainNav">
   <button class="nav-btn active" id="nav-orders" onclick="switchTab('orders')">📄 Заказы</button>
-  <button class="nav-btn" id="nav-kanban" onclick="switchTab('kanban')">📋 Канбан</button>
   <button class="nav-btn" id="nav-stock" onclick="switchTab('stock')">📦 Склад</button>
   <button class="nav-btn hidden" id="nav-calc" onclick="switchTab('calc')">🧮 Калькулятор</button>
   <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">📊 Аналитика</button>
@@ -862,25 +879,46 @@ function escapeHtml(str) {
 }
 
 function getOrdersView() {
-  return localStorage.getItem(ORDERS_VIEW_KEY) === 'table' ? 'table' : 'cards';
+  const v = localStorage.getItem(ORDERS_VIEW_KEY);
+  if (v === 'table') return 'table';
+  if (v === 'kanban') return 'kanban';
+  return 'cards';
 }
 
 function setOrdersView(view) {
-  localStorage.setItem(ORDERS_VIEW_KEY, view === 'table' ? 'table' : 'cards');
+  const v = (view === 'table' || view === 'kanban') ? view : 'cards';
+  localStorage.setItem(ORDERS_VIEW_KEY, v);
   applyOrdersView();
-  renderOrders();
+  if (v === 'kanban') { renderKanban(); } else { renderOrders(); }
 }
 
 function applyOrdersView() {
   const view = getOrdersView();
+  const sheet = document.getElementById('tab-orders');
+  const kanbanSheet = document.getElementById('tab-kanban');
   const list = document.getElementById('ordersList');
   const tableView = document.getElementById('ordersTableView');
+
+  if (view === 'kanban') {
+    if (sheet) sheet.classList.add('hidden');
+    if (kanbanSheet) kanbanSheet.classList.remove('hidden');
+  } else {
+    if (sheet) sheet.classList.remove('hidden');
+    if (kanbanSheet) kanbanSheet.classList.add('hidden');
+  }
+
   if (list) list.classList.toggle('hidden', view !== 'cards');
   if (tableView) tableView.classList.toggle('hidden', view !== 'table');
+
   const bCards = document.getElementById('viewBtnCards');
   const bTable = document.getElementById('viewBtnTable');
+  const bKanban = document.getElementById('viewBtnKanban');
   if (bCards) bCards.className = 'btn btn-sm ' + (view === 'cards' ? 'btn-primary' : 'btn-outline');
   if (bTable) bTable.className = 'btn btn-sm ' + (view === 'table' ? 'btn-primary' : 'btn-outline');
+  if (bKanban) bKanban.className = 'btn btn-sm ' + (view === 'kanban' ? 'btn-primary' : 'btn-outline');
+
+  document.body.classList.toggle('orders-wide', view === 'table');
+
   const scaleLabel = document.getElementById('scaleLabel');
   if (scaleLabel) scaleLabel.textContent = view === 'table' ? 'Масштаб списка:' : 'Масштаб карточек:';
 }
@@ -913,6 +951,8 @@ function sortOrdersForTable(orders) {
       case 'sum': return (o.order_items || []).reduce((a, i) => a + Number(i.sum || 0), 0);
       case 'paid': return o.is_paid ? 1 : 0;
       case 'due': return (o.due_date || '9999-12-31') + ' ' + (o.due_time || '99:99');
+      case 'created': return o.created_at || '';
+      case 'printer': return (o.order_items || []).map(i => (i.printer_name || '').trim()).filter(Boolean).join(', ').toLowerCase();
       case 'manager': return (o.manager || '').toLowerCase();
       default: return '';
     }
@@ -966,6 +1006,16 @@ function buildOrdersTableHtml(orders) {
     const shortNames = names.length ? (names.slice(0, 2).join(', ') + (names.length > 2 ? ' …' : '')) : '—';
     const fullNames = names.length ? names.map((n, i) => (i + 1) + '. ' + n).join('\n') : '—';
     const clientName = o.clients ? o.clients.name : 'Без клиента';
+    const printers = [...new Set(items.map(i => (i.printer_name || '').trim()).filter(Boolean))];
+    const printerText = printers.length ? printers.join(', ') : '—';
+    const types = new Set(items.map(i => i.item_type === 'sub' ? 'sub' : 'own'));
+    let typeHtml = '';
+    if (types.has('own')) typeHtml += '<span class="type-badge type-own">Своё</span>';
+    if (types.has('sub')) typeHtml += '<span class="type-badge type-sub">Переразм.</span>';
+    if (!items.length) typeHtml = '<span style="color:var(--muted)">—</span>';
+    const createdStr = o.created_at
+      ? new Date(o.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : '—';
     const statusHtml = st.mixed
       ? `<span class="status-badge" style="background:var(--bg); border:1px solid var(--border); color:var(--muted);">${st.label}</span>`
       : `<span class="status-badge ${ST_CLASS_MAP[o.status] || ''}">${st.label}</span>`;
@@ -975,9 +1025,12 @@ function buildOrdersTableHtml(orders) {
       <td class="cell-client"><span class="ell" title="${escapeHtml(clientName)}">${escapeHtml(clientName)}</span></td>
       <td class="cell-status col-status">${statusHtml}</td>
       <td class="col-items"><span class="ell" title="${escapeHtml(fullNames)}">${escapeHtml(shortNames)}</span><span class="items-count">${items.length} поз.</span></td>
+      <td class="col-type">${typeHtml}</td>
+      <td class="col-printer"><span class="ell" style="max-width:100px" title="${escapeHtml(printerText)}">${escapeHtml(printerText)}</span></td>
       <td class="cell-sum">${total.toLocaleString('ru-RU')} ₽</td>
       <td class="col-paid">${o.is_paid ? '<span class="pay-yes pay-full">✓ Оплачен</span><span class="pay-yes pay-mini">✓</span>' : '<span class="pay-no pay-full">Не оплачен</span><span class="pay-no pay-mini">✗</span>'}</td>
       <td class="cell-due ${due.cls}">${due.text}</td>
+      <td class="col-created">${createdStr}</td>
       <td class="col-manager"><span class="ell" style="max-width:120px" title="${escapeHtml(o.manager || '')}">${escapeHtml(o.manager || '—')}</span></td>
     </tr>`;
   }).join('');
@@ -990,14 +1043,60 @@ function buildOrdersTableHtml(orders) {
         ${th('client', 'Клиент')}
         ${th('status', 'Статус', 'col-status')}
         <th class="col-items">Изделия</th>
+        <th class="col-type">Тип</th>
+        ${th('printer', 'Печатник', 'col-printer')}
         ${th('sum', 'Сумма', 'cell-sum')}
         ${th('paid', 'Оплата', 'col-paid')}
         ${th('due', 'Сдать')}
+        ${th('created', 'Заведён', 'col-created')}
         ${th('manager', 'Менеджер', 'col-manager')}
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>
   </div>`;
+}
+
+/* Прокрутка страницы, когда курсор или палец находится над списком заказов */
+function initOrdersListScrollEscape() {
+  const host = document.getElementById('ordersTableView');
+  if (!host || host.dataset.scrollEscapeBound === '1') return;
+  host.dataset.scrollEscapeBound = '1';
+
+  host.addEventListener('wheel', (e) => {
+    if (!e.shiftKey) return;
+    e.preventDefault();
+    const step = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? window.innerHeight : 1);
+    window.scrollBy(0, e.deltaY * step);
+  }, { passive: false });
+
+  let prevY = null, prevX = null;
+  host.addEventListener('touchstart', (e) => {
+    if (e.touches && e.touches.length === 2) {
+      prevY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      prevX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    } else { prevY = null; prevX = null; }
+  }, { passive: true });
+
+  host.addEventListener('touchmove', (e) => {
+    if (!e.touches || e.touches.length !== 2) { prevY = null; prevX = null; return; }
+    const y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const x = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    if (prevY === null) { prevY = y; prevX = x; return; }
+    const dy = y - prevY, dx = x - prevX;
+    const wrap = host.querySelector('.orders-table-wrap');
+    if (Math.abs(dy) >= Math.abs(dx)) {
+      e.preventDefault();
+      window.scrollBy(0, -dy);
+    } else if (wrap) {
+      e.preventDefault();
+      wrap.scrollLeft -= dx;
+    }
+    prevY = y; prevX = x;
+  }, { passive: false });
+
+  host.addEventListener('touchend', (e) => {
+    if (!e.touches || e.touches.length < 2) { prevY = null; prevX = null; }
+  }, { passive: true });
 }
 
 function setKanbanScale(scale) { localStorage.setItem('crm_kanban_scale', scale); applyKanbanScale(); syncKanbanScrollUI(); }
@@ -1189,8 +1288,10 @@ async function handleLoginSuccess(email) {
   if (isBoss) staffForm.classList.remove('hidden'); else staffForm.classList.add('hidden');
 
   await loadAllData();
+  applyOrdersView();
   initDraggableRefreshBtn();
   initKanbanScrollControls();
+  initOrdersListScrollEscape();
 
   if (autoRefreshInterval) clearInterval(autoRefreshInterval);
   autoRefreshInterval = setInterval(async () => {
@@ -1341,14 +1442,25 @@ async function loadAllData(silent = false) {
 }
 
 function switchTab(tab) {
-  ['orders', 'stock', 'history', 'settings', 'analytics', 'calc', 'kanban'].forEach(t => {
-    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
-    document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
+  if (tab === 'kanban') { setOrdersView('kanban'); tab = 'orders'; }
+  ['orders', 'stock', 'history', 'settings', 'analytics', 'calc'].forEach(t => {
+    const sheet = document.getElementById(`tab-${t}`);
+    if (sheet) sheet.classList.toggle('hidden', t !== tab);
+    const nav = document.getElementById(`nav-${t}`);
+    if (nav) nav.classList.toggle('active', t === tab);
   });
+  const kanbanSheet = document.getElementById('tab-kanban');
+  if (kanbanSheet) kanbanSheet.classList.add('hidden');
+  const viewSwitch = document.getElementById('ordersViewSwitch');
+  if (viewSwitch) viewSwitch.classList.toggle('hidden', tab !== 'orders');
+
+  if (tab === 'orders') {
+    applyOrdersView();
+    if (getOrdersView() === 'kanban') { renderKanban(); }
+  }
   if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
   if (tab === 'history') { const isBoss = ['admin', 'boss'].includes(state.user.role); if (isBoss) switchJournalTab('orders'); else switchJournalTab('stock'); }
-  if (tab === 'kanban') { renderKanban(); applyKanbanScale(); syncKanbanScrollUI(); }
 }
 
 // --- УЧЁТ БРАКА (СПИСАНИЕ БУМАГИ / МАТЕРИАЛА) ---
