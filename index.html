@@ -193,10 +193,11 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .view-switch-bar .vs-label { font-size: 12px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
 .view-switch-bar .btn { white-space: nowrap; }
 
-/* В режиме списка таблица шире карточек — расширяем контейнер, фильтры оставляем узкими */
+/* В режиме списка таблица шире карточек — расширяем контейнер, а верхние блоки держим по центру */
 body.orders-wide .container { max-width: 1600px; }
-body.orders-wide .bottom-nav { max-width: 1600px; }
-body.orders-wide #tab-orders .filter-panel { max-width: 1100px; }
+body.orders-wide .staff-bar,
+body.orders-wide #ordersViewSwitch,
+body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: auto; margin-right: auto; }
 
 @media (max-width: 1279px) { .orders-table .col-items { display: none; } }
 @media (max-width: 1119px) { .orders-table .col-manager { display: none; } }
@@ -273,7 +274,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; }
 </header>
 
 <div class="container hidden" id="mainContainer">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;background:var(--card);padding:10px;border-radius:12px;border:1px solid var(--border)">
+  <div class="staff-bar" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;background:var(--card);padding:10px;border-radius:12px;border:1px solid var(--border)">
     <div><span style="font-size:13px;color:var(--muted)">Вы вошли как:</span> <strong id="activeStaffDisplay" style="color:var(--primary)"></strong></div>
     <span class="badge" id="activeStaffRole"></span>
   </div>
