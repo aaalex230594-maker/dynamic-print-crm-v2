@@ -3028,8 +3028,8 @@ function renderDraftItems() {
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Тираж (шт)</label><input type="number" placeholder="0" value="${item.qty || 0}" oninput="updateDraftItem(${idx}, 'qty', this.value)" /></div>
         <div class="form-group" style="margin-bottom:0">
-          <label style="font-size:11px;color:var(--muted); display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none;"><input type="checkbox" ${isFixed ? 'checked' : ''} onchange="updateDraftItem(${idx}, 'is_fixed_sum', this.checked)" style="width:16px; height:16px; margin:0;"> Сумма из калькулятора</label>
-          ${isFixed ? `<input type="number" placeholder="Итоговая сумма (₽)" value="${item.sum || 0}" oninput="updateDraftItem(${idx}, 'sum', this.value)" />` : `<input type="number" placeholder="Цена за шт (₽)" value="${item.price || 0}" oninput="updateDraftItem(${idx}, 'price', this.value)" />`}
+          <label style="font-size:11px;color:var(--muted); display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none;"><input type="checkbox" ${isFixed ? 'checked' : ''} onchange="updateDraftItem(${idx}, 'is_fixed_sum', this.checked)" style="width:16px; height:16px; margin:0;"> Сумма</label>
+          ${isFixed ? `<input type="number" placeholder="Итоговая сумма (₽)" value="${Number(item.sum) > 0 ? item.sum : ''}" oninput="updateDraftItem(${idx}, 'sum', this.value)" />` : `<input type="number" placeholder="Цена за шт (₽)" value="${Number(item.price) > 0 ? item.price : ''}" oninput="updateDraftItem(${idx}, 'price', this.value)" />`}
         </div>
       </div>
       <div class="row-2" style="margin-bottom:8px">
