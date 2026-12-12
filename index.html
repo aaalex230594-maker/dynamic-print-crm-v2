@@ -1866,6 +1866,7 @@ function buildOrderCardHtml(o, options = {}) {
     const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
     const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
     const isBoss = ['admin', 'boss'].includes(state.user.role);
+    const hideItemServices = !!(state.user && state.user.role === 'production');
 
     const items = o.order_items || [];
     const total = getOrderTotal(o);
@@ -1930,7 +1931,7 @@ function buildOrderCardHtml(o, options = {}) {
           statusBlock = `<button class="btn btn-sm" style="background:${item.is_delivered ? '#86198f' : 'transparent'}; color:${item.is_delivered ? '#fff' : '#86198f'}; border:1px solid #86198f; padding:2px 8px; font-size:11px;" onclick="toggleDelivered('${item.id}', '${o.id}', ${item.is_delivered})">${item.is_delivered ? '✓ Привезли' : 'Привезли?'}</button>`;
       }
 
-      const itemServicesHtml = (item.services || []).length ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${item.services.map(s => `<span style="font-size:11px; border:1px solid var(--border); padding:1px 6px; border-radius:6px;">${escapeHtml(s.name || 'Услуга')} ${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''} — ${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>`).join('')}</div>` : '';
+      const itemServicesHtml = (!hideItemServices && (item.services || []).length) ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${item.services.map(s => `<span style="font-size:11px; border:1px solid var(--border); padding:1px 6px; border-radius:6px;">${escapeHtml(s.name || 'Услуга')} ${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''} — ${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>`).join('')}</div>` : '';
       return `<div class="order-item-row">
         <div style="flex:1; min-width:200px;">
           <div><strong>${item.seq}. ${item.item_name}</strong> ${typeBadge}</div>
