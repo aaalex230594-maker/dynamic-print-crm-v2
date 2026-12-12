@@ -515,7 +515,8 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 
   <section id="tab-calc" class="hidden">
     <div class="card">
-      <h3 style="margin-top:0">Калькулятор заказов</h3>
+      <h3 style="margin-top:0">Список услуг</h3>
+      <p style="font-size:12px;color:var(--muted); margin-top:-8px;">Эти услуги подставляются в заказ — в блок «Услуги» под позициями.</p>
       
       <div style="margin-bottom:16px;">
         <button class="btn btn-primary btn-sm" style="width:100%" onclick="openServiceModal()">+ Добавить услугу в справочник</button>
@@ -527,6 +528,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 
       <div style="border-top:1px dashed var(--border); margin: 16px 0;"></div>
 
+      <h4 style="margin:0 0 8px;">Быстрый расчёт</h4>
       <p style="font-size:12px;color:var(--muted); margin-bottom:12px;">Выберите услуги и укажите количество, чтобы посчитать стоимость.</p>
       <div id="calcItems" style="margin-bottom:16px;"></div>
       <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addCalcItem()">+ Добавить строку расчета</button>
@@ -611,7 +613,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 <nav class="bottom-nav hidden" id="mainNav">
   <button class="nav-btn active" id="nav-orders" onclick="switchTab('orders')">📄 Заказы</button>
   <button class="nav-btn" id="nav-stock" onclick="switchTab('stock')">📦 Склад</button>
-  <button class="nav-btn hidden" id="nav-calc" onclick="switchTab('calc')">🧮 Калькулятор</button>
+  <button class="nav-btn hidden" id="nav-calc" onclick="switchTab('calc')">📋 Услуги</button>
   <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">📊 Аналитика</button>
   <button class="nav-btn hidden" id="nav-history" onclick="switchTab('history')">📜 Журнал</button>
   <button class="nav-btn" id="nav-settings" onclick="switchTab('settings')">⚙️ Настройки</button>
@@ -696,6 +698,10 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       </select>
     </div>
     <div class="form-group"><label>Вылет/зазор, мм</label><input type="number" id="pcGap" step="0.5" placeholder="2" oninput="recalcPrintCalc()" /></div>
+  </div>
+  <div class="form-group">
+    <label>Изделий на листе (оставьте пустым — посчитаем по габариту)</label>
+    <input type="number" id="pcPerSheet" placeholder="авто" oninput="recalcPrintCalc()" />
   </div>
   <div class="row-2">
     <div class="form-group"><label>Приладка, листов</label><input type="number" id="pcSetup" placeholder="3" oninput="recalcPrintCalc()" /></div>
@@ -788,6 +794,10 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Позиции заказа</div>
   <div id="orderItemsContainer"></div>
   <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addOrderItemBlock()">+ Добавить позицию</button>
+  <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Услуги</div>
+  <div id="orderServicesContainer"></div>
+  <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:12px" onclick="addOrderServiceRow()">+ Добавить услугу</button>
+  <div id="orderServicesHint" class="hidden" style="font-size:12px; color:var(--danger); margin:-4px 0 12px; line-height:1.4;"></div>
   
   <div class="form-group">
     <label>Комментарий к заказу (ТЗ)</label>
@@ -986,6 +996,8 @@ let state = { user: null, staffList: [], orders: [], materials: [], clients: [],
 let expandedOrders = new Set();
 let orderRowClickTimer = null;
 let draftOrderItems = [];
+let draftOrderServices = [];
+let ordersServicesEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
 let pendingPrintItemId = null;
@@ -1207,7 +1219,7 @@ function buildOrdersTableHtml(orders) {
 
   const rows = sorted.map(o => {
     const items = (o.order_items || []).slice().sort((a, b) => a.seq - b.seq);
-    const total = items.reduce((acc, i) => acc + Number(i.sum || 0), 0);
+    const total = getOrderTotal(o);
     const st = getOrderStatusDisplay(o);
     const due = getOrderDueMeta(o);
     const isSelected = selectedOrders.includes(o.id);
@@ -1552,6 +1564,7 @@ async function handleLoginSuccess(email) {
   const staffForm = document.getElementById('addStaffForm');
   if (isBoss) staffForm.classList.remove('hidden'); else staffForm.classList.add('hidden');
 
+  await checkOrdersServicesColumn();
   await loadAllData();
   applyOrdersView();
   initDraggableRefreshBtn();
@@ -1848,7 +1861,7 @@ function buildOrderCardHtml(o, options = {}) {
     const isBoss = ['admin', 'boss'].includes(state.user.role);
 
     const items = o.order_items || [];
-    const total = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
+    const total = getOrderTotal(o);
     const stMap = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
     const stClass = { new:'st-new', in_queue:'st-queue', in_work:'st-inwork', post:'st-post', ready:'st-ready', issued:'st-issued', stop:'st-stop' };
     const isSelected = selectedOrders.includes(o.id);
@@ -1927,6 +1940,13 @@ function buildOrderCardHtml(o, options = {}) {
     }).join('');
     
     const timeStr = o.due_time ? o.due_time.slice(0,5) : '';
+    const servicesHtml = (o.services || []).length ? `<div class="order-items-wrapper" style="margin-top:10px;">
+      <div style="font-size:11px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">Услуги</div>
+      ${(o.services || []).map(s => `<div class="order-item-row">
+        <div style="flex:1; min-width:150px;"><strong>${escapeHtml(s.name || 'Услуга')}</strong></div>
+        <div style="text-align:right; min-width:120px; white-space:nowrap;">${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''} × ${Number(s.price) || 0} ₽ = <b>${getServiceSum(s).toLocaleString('ru-RU')} ₽</b></div>
+      </div>`).join('')}
+    </div>` : '';
     const dateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
     const createdStr = o.created_at ? new Date(o.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
     const commentHtml = o.comment ? `<div style="margin-top:12px; padding:8px 10px; background:rgba(245, 158, 11, 0.1); border-left:3px solid var(--warning); border-radius:6px; font-size:13px; color:var(--text); word-break: break-word; overflow-wrap: anywhere;"><strong>💬 Заказ (ТЗ):</strong> ${o.comment}</div>` : '';
@@ -1973,6 +1993,7 @@ function buildOrderCardHtml(o, options = {}) {
         <div style="font-size:11px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">Состав заказа (Позиции)</div>
         ${itemsHtml}
       </div>
+      ${servicesHtml}
       ${commentHtml}
       <div class="order-footer">
         <div style="font-size:22px;font-weight:800">${total.toLocaleString('ru-RU')} ₽</div>
@@ -2474,7 +2495,7 @@ function renderOrders() {
   const filtered = state.orders.filter(o => {
     const cName = o.clients ? o.clients.name.toLowerCase() : '';
     if (q) {
-      const items = o.order_items || []; const totalSum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
+      const items = o.order_items || []; const totalSum = getOrderTotal(o);
       
       const matchNumber = o.number.toLowerCase().includes(q); 
       const matchClient = cName.includes(q); 
@@ -2489,7 +2510,7 @@ function renderOrders() {
     if (searchTerms.length > 1) {
       const orderNumber = String(o.number).toLowerCase();
       const items = o.order_items || [];
-      const totalSum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0).toString();
+      const totalSum = getOrderTotal(o).toString();
       const itemNames = items.map(item => (item.item_name || '').toLowerCase());
       const itemComments = items.map(item => (item.comment || '').toLowerCase());
       const orderComment = (o.comment || '').toLowerCase();
@@ -2577,7 +2598,9 @@ function mergeSelectedOrders() {
     const client = state.clients.find(c => c.id === clientIds[0]);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = clientIds[0];
-    draftOrderItems = mergedItems; onClientSelectChange(); renderDraftItems();
+    let mergedServices = [];
+    selectedData.forEach(o => { (o.services || []).forEach(s => { mergedServices.push({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }); }); });
+    draftOrderItems = mergedItems; draftOrderServices = mergedServices; onClientSelectChange(); renderDraftItems(); renderDraftServices();
     document.getElementById('orderModal').classList.add('open'); clearSelection();
 }
 
@@ -2619,6 +2642,13 @@ function renderAnalytics() {
     managerStats[o.manager].turnover += sum;
     if (o.is_paid) { totalRevenue += sum; managerStats[o.manager].revenue += sum; } 
     else { totalDebt += sum; managerStats[o.manager].debt += sum; }
+    const servicesSum = getOrderServicesTotal(o);
+    if (servicesSum) {
+      totalTurnover += servicesSum;
+      managerStats[o.manager].turnover += servicesSum;
+      if (o.is_paid) { totalRevenue += servicesSum; managerStats[o.manager].revenue += servicesSum; }
+      else { totalDebt += servicesSum; managerStats[o.manager].debt += servicesSum; }
+    }
     
     if (statusCounts[o.status] !== undefined) statusCounts[o.status]++;
 
@@ -2626,6 +2656,11 @@ function renderAnalytics() {
         const name = item.item_name || 'Без названия';
         if (!productStats[name]) productStats[name] = 0;
         productStats[name] += Number(item.sum || 0);
+    });
+    (o.services || []).forEach(s => {
+        const sname = s.name || 'Услуга';
+        if (!productStats[sname]) productStats[sname] = 0;
+        productStats[sname] += getServiceSum(s);
     });
   });
 
@@ -2960,6 +2995,7 @@ function openOrderModal(id = null) {
     }
     managerSelect.value = o.manager || (managers.length > 0 ? managers[0].name : '');
     draftOrderItems = (o.order_items || []).sort((a,b)=>a.seq-b.seq).map(item => ({...item, is_fixed_sum: false, sum: item.qty * item.price}));
+    draftOrderServices = (o.services || []).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }));
   } else {
     document.getElementById('ordNumber').value = getNextOrderNumber();
     const today = new Date();
@@ -2972,9 +3008,12 @@ function openOrderModal(id = null) {
         managerSelect.value = state.user.name;
     }
     draftOrderItems = []; addOrderItemBlock();
+    draftOrderServices = [];
   }
   onClientSelectChange(); 
   renderDraftItems(); 
+  renderDraftServices();
+  updateServicesHint();
   setTimeout(() => { document.querySelectorAll('#orderModal textarea').forEach(ta => { ta.style.height = ''; ta.style.height = ta.scrollHeight + 'px'; }); }, 50);
   document.getElementById('orderModal').classList.add('open');
 }
@@ -3000,7 +3039,9 @@ async function copyOrder(id) {
   managerSelect.value = o.manager || (managers.length > 0 ? managers[0].name : '');
 
   draftOrderItems = (o.order_items || []).map(item => ({ ...item, id: undefined, seq: undefined, status: 'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: item.qty * item.price, printer_name: null }));
+  draftOrderServices = (o.services || []).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }));
   onClientSelectChange(); renderDraftItems();
+  renderDraftServices();
   document.getElementById('orderModal').classList.add('open');
 }
 
@@ -3015,7 +3056,7 @@ function onClientSelectChange() {
   const cid = document.getElementById('ordClient').value; const info = document.getElementById('clientInfoPreview');
   if (!cid) { info.classList.add('hidden'); return; }
   const c = state.clients.find(x => x.id === cid); const hist = state.orders.filter(o => o.client_id === cid);
-  const sum = hist.reduce((acc, o) => acc + (o.order_items || []).reduce((s, i) => s + Number(i.sum || 0), 0), 0);
+  const sum = hist.reduce((acc, o) => acc + getOrderTotal(o), 0);
   info.innerHTML = `<strong>${c.name}</strong> · ${c.phone || 'нет тел.'}<br>Заказов: ${hist.length} · Сумма: ${sum} ₽<br><em>${c.note || ''}</em>`;
   info.classList.remove('hidden');
 
@@ -3108,6 +3149,7 @@ function openPrintCalc(idx) {
   document.getElementById('pcItemH').value = dims.h || '';
   document.getElementById('pcQty').value = Number(item.qty) > 0 ? item.qty : '';
   document.getElementById('pcGap').value = localStorage.getItem('calc_gap') || '2';
+  document.getElementById('pcPerSheet').value = '';
   document.getElementById('pcSetup').value = localStorage.getItem('calc_setup') || '3';
   document.getElementById('pcClick').value = localStorage.getItem('calc_click') || '';
   document.getElementById('pcPaper').value = localStorage.getItem('calc_paper') || '';
@@ -3136,7 +3178,9 @@ function recalcPrintCalc() {
     el.innerHTML = '<div style="color:var(--muted)">Укажите формат изделия (мм) и тираж</div>';
     return;
   }
-  const per = calcPerSheet(parts[0], parts[1], iw, ih, gap);
+  const autoPer = calcPerSheet(parts[0], parts[1], iw, ih, gap);
+  const manualPer = Number(document.getElementById('pcPerSheet').value) || 0;
+  const per = manualPer > 0 ? Math.floor(manualPer) : autoPer;
   if (per <= 0) {
     printCalcResult = null;
     el.innerHTML = '<div style="color:var(--danger)">Изделие не помещается на выбранный лист</div>';
@@ -3152,7 +3196,7 @@ function recalcPrintCalc() {
   printCalcResult = { qty: qty, per: per, sheets: sheets, sheetsTotal: sheetsTotal, cost: cost, price: price };
 
   el.innerHTML = `
-    <div class="pc-row"><span>Изделий на листе</span><b>${per}</b></div>
+    <div class="pc-row"><span>Изделий на листе</span><b>${per} <span style="color:var(--muted); font-weight:400">${manualPer > 0 ? '(вручную)' : '(авто)'}</span></b></div>
     <div class="pc-row"><span>Листов на тираж</span><b>${sheets}</b></div>
     <div class="pc-row"><span>Листов с приладкой (+${setup})</span><b>${sheetsTotal}</b></div>
     <div class="pc-row"><span>Бумага: ${sheetsTotal} × ${paperPrice} ₽</span><b>${paperCost.toLocaleString('ru-RU')} ₽</b></div>
@@ -3295,7 +3339,83 @@ function updateDraftItem(idx, field, val) {
 }
 
 function removeDraftItem(idx) { draftOrderItems.splice(idx, 1); renderDraftItems(); }
-function calcTotal() { document.getElementById('ordTotalSum').textContent = draftOrderItems.reduce((acc, i) => acc + (i.is_fixed_sum ? (i.sum || 0) : ((i.qty || 0) * (i.price || 0))), 0).toLocaleString('ru-RU') + ' ₽'; }
+/* --- Услуги заказа: резка, ламинация, упаковка, ручные работы --- */
+function getServiceSum(s) { return (Number(s.qty) || 0) * (Number(s.price) || 0); }
+function getDraftServicesTotal() { return draftOrderServices.reduce((acc, s) => acc + getServiceSum(s), 0); }
+function getOrderServicesTotal(order) { return (order.services || []).reduce((acc, s) => acc + getServiceSum(s), 0); }
+function getOrderTotal(order) { return (order.order_items || []).reduce((acc, i) => acc + Number(i.sum || 0), 0) + getOrderServicesTotal(order); }
+
+async function checkOrdersServicesColumn() {
+  try {
+    const { error } = await db.from('orders').select('services').limit(1);
+    ordersServicesEnabled = !error;
+  } catch (e) { ordersServicesEnabled = false; }
+  updateServicesHint();
+}
+
+function updateServicesHint() {
+  const hint = document.getElementById('orderServicesHint');
+  if (!hint) return;
+  if (ordersServicesEnabled === false) {
+    hint.textContent = "Колонка services в таблице orders не найдена. Выполните в Supabase: alter table orders add column if not exists services jsonb default '[]'::jsonb; — без этого услуги не сохранятся.";
+    hint.classList.remove('hidden');
+  } else {
+    hint.classList.add('hidden');
+  }
+}
+
+function addOrderServiceRow() {
+  if (ordersServicesEnabled === false) { alert("Услуги пока не сохранятся: выполните SQL — alter table orders add column if not exists services jsonb default '[]'::jsonb;"); return; }
+  draftOrderServices.push({ service_id: '', name: '', unit: '', qty: 1, price: 0 });
+  renderDraftServices();
+}
+
+function removeDraftService(idx) { draftOrderServices.splice(idx, 1); renderDraftServices(); }
+
+function updateDraftService(idx, field, val) {
+  const s = draftOrderServices[idx];
+  if (!s) return;
+  if (field === 'service_id') {
+    const srv = state.services.find(x => x.id === val);
+    s.service_id = val || null;
+    s.name = srv ? srv.name : '';
+    s.unit = srv ? (srv.unit || '') : '';
+    s.price = srv ? (Number(srv.price) || 0) : 0;
+    renderDraftServices();
+    return;
+  }
+  if (field === 'qty' || field === 'price') val = Number(val) || 0;
+  s[field] = val;
+  const sumEl = document.getElementById('svc-sum-' + idx);
+  if (sumEl) sumEl.textContent = getServiceSum(s).toLocaleString('ru-RU') + ' ₽';
+  calcTotal();
+}
+
+function renderDraftServices() {
+  const container = document.getElementById('orderServicesContainer');
+  if (!container) return;
+  if (!draftOrderServices.length) {
+    container.innerHTML = '<div class="empty" style="padding:8px">Услуг нет</div>';
+    calcTotal();
+    return;
+  }
+  container.innerHTML = draftOrderServices.map((s, idx) => {
+    const options = '<option value="">-- Выберите услугу --</option>' + state.services.map(srv => `<option value="${srv.id}" ${srv.id === s.service_id ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(srv.unit || '')})</option>`).join('');
+    return `<div class="calc-row">
+      <div class="calc-select"><select onchange="updateDraftService(${idx}, 'service_id', this.value)">${options}</select></div>
+      <div class="calc-field"><label>Кол-во</label><input type="number" value="${Number(s.qty) > 0 ? s.qty : ''}" placeholder="0" oninput="updateDraftService(${idx}, 'qty', this.value)" /></div>
+      <div class="calc-field"><label>Цена</label><input type="number" value="${Number(s.price) > 0 ? s.price : ''}" placeholder="0" oninput="updateDraftService(${idx}, 'price', this.value)" /></div>
+      <div class="calc-total" id="svc-sum-${idx}">${getServiceSum(s).toLocaleString('ru-RU')} ₽</div>
+      <button type="button" class="btn btn-sm btn-outline btn-remove" style="color:var(--danger);" onclick="removeDraftService(${idx})">✕</button>
+    </div>`;
+  }).join('');
+  calcTotal();
+}
+
+function calcTotal() {
+  const itemsTotal = draftOrderItems.reduce((acc, i) => acc + (i.is_fixed_sum ? (i.sum || 0) : ((i.qty || 0) * (i.price || 0))), 0);
+  document.getElementById('ordTotalSum').textContent = (itemsTotal + getDraftServicesTotal()).toLocaleString('ru-RU') + ' ₽';
+}
 
 async function saveOrder() {
   const id = document.getElementById('editOrderId').value; 
@@ -3305,6 +3425,7 @@ async function saveOrder() {
   if (!clientId) return alert('Выберите клиента из списка'); 
   if (!orderNum) return alert('Введите номер заказа!');
   if (draftOrderItems.length === 0) return alert('Добавьте хотя бы одну позицию');
+  if (draftOrderServices.length && ordersServicesEnabled === false) return alert("Услуги не сохранятся: в таблице orders нет колонки services.\nВыполните в Supabase: alter table orders add column if not exists services jsonb default '[]'::jsonb;");
   if (!selectedManager) return alert('Выберите менеджера заказа!');
 
   const isEdit = Boolean(id);
@@ -3354,6 +3475,11 @@ async function saveOrder() {
   
   try {
     const orderData = { number: orderNum, client_id: clientId, manager: selectedManager, due_date: dueDate, due_time: rawTime || null, comment: document.getElementById('ordComment').value.trim() };
+    if (ordersServicesEnabled !== false) {
+      orderData.services = draftOrderServices
+        .filter(s => s.service_id || s.name)
+        .map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }));
+    }
     let orderId = id;
     let logDetails = [];
 
@@ -3551,7 +3677,7 @@ function downloadExcel() {
   if (!filtered.length) return alert('Нет заказов за выбранный период');
   let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; csvContent += "Номер;Клиент;Статус;Сумма;Оплачен;Менеджер;Дата сдачи\n";
   filtered.forEach(o => {
-    const total = (o.order_items || []).reduce((acc, item) => acc + Number(item.sum || 0), 0);
+    const total = getOrderTotal(o);
     const row = [`"${o.number}"`, `"${o.clients ? o.clients.name : ''}"`, `"${o.status}"`, total, `"${o.is_paid ? 'Да' : 'Нет'}"`, `"${o.manager}"`, `"${o.due_date || ''}"`].join(";");
     csvContent += row + "\n";
   });
@@ -3582,7 +3708,7 @@ function downloadAnalyticsExcel() {
     const filteredOrders = state.orders.filter(o => { if (!o.created_at) return false; const d = new Date(o.created_at).toLocaleDateString('en-CA'); if (dateFrom && d < dateFrom) return false; if (dateTo && d > dateTo) return false; return true; });
     let totalOrders = filteredOrders.length; let totalRevenue = 0; let totalDebt = 0; let totalTurnover = 0; const managerStats = {}; 
     filteredOrders.forEach(o => {
-      const items = o.order_items || []; const sum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0); totalTurnover += sum;
+      const items = o.order_items || []; const sum = getOrderTotal(o); totalTurnover += sum;
       if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0, debt: 0 }; managerStats[o.manager].turnover += sum;
       if (o.is_paid) { totalRevenue += sum; managerStats[o.manager].revenue += sum; } else { totalDebt += sum; managerStats[o.manager].debt += sum; }
     });
@@ -3611,7 +3737,7 @@ function openClientsModal() {
 function renderClientsList() {
   const el = document.getElementById('clientsList'); if (!state.clients.length) { el.innerHTML = '<div class="empty">Справочник пуст</div>'; return; }
   el.innerHTML = state.clients.map(c => {
-    const hist = state.orders.filter(o => o.client_id === c.id); const sum = hist.reduce((acc, o) => acc + (o.order_items || []).reduce((s, i) => s + Number(i.sum || 0), 0), 0);
+    const hist = state.orders.filter(o => o.client_id === c.id); const sum = hist.reduce((acc, o) => acc + getOrderTotal(o), 0);
     const mgr = c.manager_id ? state.staffList.find(s => s.id === c.manager_id) : null;
     const mgrStr = mgr ? ` · <span style="color:var(--primary)">Менеджер: ${mgr.name}</span>` : '';
     return `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding:10px 0;"><div><strong>${c.name}</strong><br><span style="font-size:12px;color:var(--muted)">${c.phone || 'нет тел.'} · Заказов: ${hist.length} · Сумма: ${sum} ₽${mgrStr}</span></div><button class="btn btn-sm btn-outline" onclick="openEditClientModal('${c.id}')">Изменить</button></div>`;
@@ -3868,8 +3994,9 @@ function printOrderPDF(id) {
     const o = state.orders.find(x => x.id === id);
     if (!o) return;
     const items = o.order_items || [];
-    const total = items.reduce((acc, item) => acc + Number(item.sum || 0), 0);
+    const total = getOrderTotal(o);
     let itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => `<tr><td>${item.seq}. ${item.item_name}</td><td style="text-align:center">${item.qty} шт</td><td style="text-align:right">${item.price} ₽</td><td style="text-align:right; font-weight:bold;">${item.sum} ₽</td></tr>`).join('');
+    itemsHtml += (o.services || []).map(s => `<tr><td>${escapeHtml(s.name || 'Услуга')}</td><td style="text-align:center">${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''}</td><td style="text-align:right">${Number(s.price) || 0} ₽</td><td style="text-align:right; font-weight:bold;">${getServiceSum(s).toLocaleString('ru-RU')} ₽</td></tr>`).join('');
     const html = `
         <html>
         <head>
