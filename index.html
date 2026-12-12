@@ -104,12 +104,16 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
 .modal-backdrop.open{display:flex}
+/* окно фиксации брака должно открываться поверх карточки заказа */
+#defectModal{z-index:60}
 .modal{background:var(--card);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px;max-height:90vh;overflow-y:auto}
 #orderCardModal .modal{max-width:860px}
 @media (min-width: 640px) { .modal { border-radius: 20px; margin-bottom: 5vh; } .modal-backdrop { align-items: center; } }
 .form-group{margin-bottom:12px}.form-group label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
 .row-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}.hidden{display:none !important}
 .empty{text-align:center;padding:36px 16px;color:var(--muted)}
+.journal-more{text-align:center;margin:12px 0 4px}
+.journal-more-hint,.journal-end{text-align:center;font-size:11px;color:var(--muted);margin:8px 0}
 .filter-panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
 .filter-row{display:flex;gap:8px}
 .filter-row select,.filter-row input{padding:10px;font-size:14px}
@@ -329,7 +333,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       </div>
 
       <div class="filter-row">
-        <input type="text" id="ordSearch" placeholder="Поиск: номер, клиент, изделие, сумма, комментарии..." oninput="renderOrders()" style="flex:1;" />
+        <input type="text" id="ordSearch" placeholder="Поиск: номер, клиент, изделие, сумма, комментарии... Несколько условий — через запятую" oninput="renderOrders()" style="flex:1;" />
         <button class="btn btn-primary" id="btnAddOrder" onclick="openOrderModal()">+ Заказ</button>
       </div>
       
@@ -493,7 +497,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <section id="tab-history" class="hidden">
     <div class="filter-panel">
       <h3 style="margin-top:0">Журнал</h3>
-      <p style="font-size:12px;color:var(--muted); margin-bottom: 8px;">Здесь фиксируются все действия сотрудников и движение склада.</p>
+      <p style="font-size:12px;color:var(--muted); margin-bottom: 8px;">Здесь фиксируются все действия сотрудников и движение склада. Записи не удаляются — история подгружается порциями, более старые смотрите кнопкой «Показать ещё».</p>
       <input type="text" id="historySearch" placeholder="Поиск по тексту или имени..." oninput="renderHistory()" style="padding: 10px; font-size: 14px;" />
     </div>
     
@@ -833,7 +837,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
 const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
-let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [] };
+let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [] };
 let draftOrderItems = [];
 let selectedOrders = [];
 let calcItems = [];
@@ -849,6 +853,8 @@ let chartProductsInstance = null;
 let logoClickCount = 0;
 let logoTimer = null;
 let autoRefreshInterval = null;
+const JOURNAL_PAGE_SIZE = 500;
+let journalMeta = { orders: { loadedAll: false, loading: false }, stock: { loadedAll: false, loading: false } };
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
 const LOGO_DEFAULT = "logo.png?v=3";
@@ -1381,6 +1387,11 @@ async function manualRefresh() {
     btn.classList.add('spinning');
     const scrollY = window.scrollY;
     await loadAllData(true);
+    const historySheet = document.getElementById('tab-history');
+    if (historySheet && !historySheet.classList.contains('hidden')) {
+        const stockList = document.getElementById('journalStockList');
+        loadJournal((stockList && !stockList.classList.contains('hidden')) ? 'stock' : 'orders', true);
+    }
     window.scrollTo(0, scrollY);
     setTimeout(() => btn.classList.remove('spinning'), 1000);
 }
@@ -1402,19 +1413,17 @@ async function loadAllData(silent = false) {
     renderStock(); renderSettingsStaff(); renderClientsList(); 
     if (!silent) { document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>'; }
     
-    const [resOrders, resTemplates, resHistory, resStockLogs, resServices] = await Promise.all([
+    const [resOrders, resTemplates, resServices, resDefects] = await Promise.all([
       db.from('orders').select('*, clients(name, phone, manager_id), order_items(*)').order('created_at', { ascending: false }),
       db.from('order_templates').select('*').order('name'),
-      db.from('journal_logs').select('*').order('created_at', { ascending: false }).limit(100),
-      db.from('stock_logs').select('*').order('created_at', { ascending: false }).limit(100),
-      db.from('services').select('*').order('name')
+      db.from('services').select('*').order('name'),
+      db.from('stock_logs').select('*').like('order_number', 'Брак%').order('created_at', { ascending: false }).limit(1000)
     ]);
 
     state.orders = resOrders.data || [];
     state.templates = resTemplates.data || [];
-    state.history = resHistory.data || [];
-    state.stockLogs = resStockLogs.data || [];
     state.services = resServices.data || [];
+    state.defectLogs = resDefects.data || [];
 
     document.getElementById('headerSummary').textContent = `Заказов: ${state.orders.length} · Склад: ${state.materials.length}`;
     
@@ -1461,7 +1470,10 @@ function switchTab(tab) {
   }
   if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
-  if (tab === 'history') { const isBoss = ['admin', 'boss'].includes(state.user.role); if (isBoss) switchJournalTab('orders'); else switchJournalTab('stock'); }
+  if (tab === 'history') {
+    const isBoss = ['admin', 'boss'].includes(state.user.role);
+    if (isBoss) { switchJournalTab('orders'); loadJournal('orders', true); } else { switchJournalTab('stock'); loadJournal('stock', true); }
+  }
 }
 
 // --- УЧЁТ БРАКА (СПИСАНИЕ БУМАГИ / МАТЕРИАЛА) ---
@@ -2082,24 +2094,28 @@ function switchJournalTab(type) {
   const btnStock = document.getElementById('btn-journal-stock');
   if(!btnOrders.classList.contains('hidden')) { btnOrders.className = type === 'orders' ? 'btn btn-primary' : 'btn btn-outline'; }
   btnStock.className = type === 'stock' ? 'btn btn-primary' : 'btn btn-outline';
+  if (type === 'orders' && !state.history.length && !journalMeta.orders.loading) loadJournal('orders', false);
+  if (type === 'stock' && !state.stockLogs.length && !journalMeta.stock.loading) loadJournal('stock', false);
 }
 
 function renderHistory() {
   const el = document.getElementById('journalOrdersList');
-  const q = (document.getElementById('historySearch') ? document.getElementById('historySearch').value.toLowerCase() : '');
+  const searchEl = document.getElementById('historySearch');
+  const q = searchEl ? searchEl.value.toLowerCase() : '';
   let filtered = state.history;
   if (q) { filtered = state.history.filter(h => (h.log_text || '').toLowerCase().includes(q) || (h.author_name || '').toLowerCase().includes(q)); }
-  if (!filtered.length) { el.innerHTML = '<div class="empty">Ничего не найдено</div>'; return; }
-  el.innerHTML = filtered.map(h => {
-    let user = h.author_name || 'Система';
-    return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;"><div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div><div style="font-size:14px; font-weight:600">${h.log_text}</div></div>`;
-  }).join('');
+  const listHtml = filtered.length
+    ? filtered.map(h => {
+        const user = h.author_name || 'Система';
+        return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;"><div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div><div style="font-size:14px; font-weight:600">${h.log_text}</div></div>`;
+      }).join('')
+    : `<div class="empty">${q ? (journalMeta.orders.loadedAll ? 'Ничего не найдено' : 'Среди загруженных записей ничего не найдено — нажмите «Показать ещё», чтобы догрузить более старые.') : 'Записей нет'}</div>`;
+  el.innerHTML = listHtml + journalMoreHtml('orders', state.history.length);
 }
 
 function renderStockLogs() {
   const el = document.getElementById('journalStockList');
-  if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
-  el.innerHTML = state.stockLogs.map(log => {
+  const listHtml = state.stockLogs.length ? state.stockLogs.map(log => {
     let user = log.author_name || 'Система';
     const isDefect = String(log.order_number || '').startsWith('Брак');
     let typeStr = log.order_number === 'Инвентаризация'
@@ -2111,11 +2127,58 @@ function renderStockLogs() {
     if (log.order_number !== 'Инвентаризация' && log.qty > 0) { qtyStr = `<span style="color:var(--danger)">-${log.qty}</span>`; }
     const unit = log.unit || (state.materials.find(m => m.id === log.material_id)?.unit) || 'лист';
     return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;"><div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(log.created_at).toLocaleString('ru-RU')} · <b>${user}</b></div><div style="font-size:14px; font-weight:600;">${log.material_name}: ${qtyStr} ${unit}.</div><div style="font-size:12px; color:var(--muted)">${typeStr}</div></div>`;
-  }).join('');
+  }).join('') : '<div class="empty">Движений по складу нет</div>';
+  el.innerHTML = listHtml + journalMoreHtml('stock', state.stockLogs.length);
+}
+
+/* --- Журнал: порционная подгрузка (в базе записи не удаляются) --- */
+function journalConfig(kind) {
+  if (kind === 'orders') return { table: 'journal_logs', key: 'history', render: renderHistory };
+  return { table: 'stock_logs', key: 'stockLogs', render: renderStockLogs };
+}
+
+async function loadJournal(kind, reset) {
+  const meta = journalMeta[kind];
+  if (!meta || meta.loading) return;
+  const cfg = journalConfig(kind);
+  if (reset) { state[cfg.key] = []; meta.loadedAll = false; }
+  meta.loading = true;
+  cfg.render();
+  try {
+    let query = db.from(cfg.table).select('*').order('created_at', { ascending: false });
+    const loaded = state[cfg.key] || [];
+    if (loaded.length) query = query.lt('created_at', loaded[loaded.length - 1].created_at);
+    query = query.limit(JOURNAL_PAGE_SIZE);
+    const { data, error } = await query;
+    if (error) throw error;
+    const rows = data || [];
+    state[cfg.key] = (state[cfg.key] || []).concat(rows);
+    meta.loadedAll = rows.length < JOURNAL_PAGE_SIZE;
+  } catch (err) {
+    alert('Не удалось загрузить журнал: ' + err.message);
+    meta.loadedAll = true;
+  } finally {
+    meta.loading = false;
+    cfg.render();
+  }
+}
+
+function loadMoreJournal(kind) { return loadJournal(kind, false); }
+
+function journalMoreHtml(kind, loadedCount) {
+  const meta = journalMeta[kind];
+  if (!meta) return '';
+  if (!loadedCount && !meta.loading) return '';
+  const hint = 'Загружено записей: ' + loadedCount;
+  if (meta.loadedAll) return `<div class="journal-end">${hint} — это вся история</div>`;
+  const btn = meta.loading ? 'Загрузка...' : 'Показать ещё';
+  return `<div class="journal-more"><button class="btn btn-outline btn-sm" ${meta.loading ? 'disabled' : ''} onclick="loadMoreJournal('${kind}')">${btn}</button><div class="journal-more-hint">${hint}</div></div>`;
 }
 
 function renderOrders() {
-  const q = document.getElementById('ordSearch').value.toLowerCase().trim();
+  const qRaw = document.getElementById('ordSearch').value.toLowerCase().trim();
+  const searchTerms = qRaw.split(',').map(t => t.trim()).filter(Boolean);
+  const q = searchTerms.length === 1 ? searchTerms[0] : '';
   const st = document.getElementById('ordFilterStatus').value;
   const mgr = document.getElementById('ordFilterManager').value;
   const day = document.getElementById('ordFilterDay').value;
@@ -2144,6 +2207,16 @@ function renderOrders() {
       const matchItemComment = items.some(item => (item.comment || '').toLowerCase().includes(q));
 
       if (!matchNumber && !matchClient && !matchSum && !matchItem && !matchOrderComment && !matchItemComment) return false;
+    }
+    if (searchTerms.length > 1) {
+      const orderNumber = String(o.number).toLowerCase();
+      const items = o.order_items || [];
+      const totalSum = items.reduce((acc, item) => acc + Number(item.sum || 0), 0).toString();
+      const itemNames = items.map(item => (item.item_name || '').toLowerCase());
+      const itemComments = items.map(item => (item.comment || '').toLowerCase());
+      const orderComment = (o.comment || '').toLowerCase();
+      const matchesAll = searchTerms.every(term => orderNumber.includes(term) || cName.includes(term) || totalSum.includes(term) || itemNames.some(n => n.includes(term)) || orderComment.includes(term) || itemComments.some(c => c.includes(term)));
+      if (!matchesAll) return false;
     }
     if (st !== 'ALL' && o.status !== st) return false;
     if (mgr !== 'ALL' && o.manager !== mgr) return false;
@@ -2273,7 +2346,7 @@ function renderAnalytics() {
     });
   });
 
-  const defectLogs = (state.stockLogs || []).filter(log => {
+  const defectLogs = (state.defectLogs || []).filter(log => {
     if (!String(log.order_number || '').startsWith('Брак')) return false;
     if (!log.created_at) return true;
     const d = new Date(log.created_at).toLocaleDateString('en-CA');
