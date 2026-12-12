@@ -488,6 +488,26 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
   </div>
 </div>
 
+<!-- Модалка учета брака / списания бумаги -->
+<div class="modal-backdrop" id="defectModal"><div class="modal" style="max-width: 420px;">
+  <h3 style="margin-top:0">📄 Учёт брака (Списание)</h3>
+  <input type="hidden" id="defectOrderId" />
+  <input type="hidden" id="defectItemId" />
+  <div class="client-info-box" id="defectInfoBox" style="margin-bottom:12px;"></div>
+  <div class="form-group">
+    <label id="defectQtyLabel">Количество брака для списания</label>
+    <input type="number" id="defectQty" min="0.01" step="any" placeholder="Например: 15" />
+  </div>
+  <div class="form-group">
+    <label>Причина брака (необязательно)</label>
+    <input type="text" id="defectReason" placeholder="Например: полосы, приладка, сдвиг..." />
+  </div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('defectModal')">Отмена</button>
+    <button class="btn btn-danger" style="flex:1" id="btnConfirmDefect" onclick="confirmDefect()">Списать брак</button>
+  </div>
+</div></div>
+
 <!-- Модалка карточки заказа (просмотр как во вкладке Заказы) -->
 <div class="modal-backdrop" id="orderCardModal"><div class="modal">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -501,7 +521,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 <div class="modal-backdrop" id="printerModal"><div class="modal" style="max-width: 400px;">
   <h3 style="margin-top:0">Кто печатает тираж?</h3>
   <div class="form-group">
-    <label>Выберите сотрудника</label>
+    <label>Выберите печатника</label>
     <select id="selectPrinter"></select>
   </div>
   <div class="toolbar" style="margin-bottom:0">
@@ -976,7 +996,6 @@ async function handleLoginSuccess(email) {
   initDraggableRefreshBtn();
   initKanbanScrollControls();
 
-  // ЗАПУСК АВТООБНОВЛЕНИЯ
   if (autoRefreshInterval) clearInterval(autoRefreshInterval);
   autoRefreshInterval = setInterval(async () => {
       if (document.querySelector('.modal-backdrop.open')) return;
@@ -993,7 +1012,6 @@ function initDraggableRefreshBtn() {
     let hasMoved = false;
     let startX, startY, initialLeft, initialTop;
 
-    // Восстанавливаем позицию
     const savedLeft = localStorage.getItem('refreshBtnLeft');
     const savedTop = localStorage.getItem('refreshBtnTop');
     if (savedLeft && savedTop) {
@@ -1029,7 +1047,6 @@ function initDraggableRefreshBtn() {
         let newLeft = initialLeft + dx;
         let newTop = initialTop + dy;
 
-        // Ограничения экрана
         newLeft = Math.max(10, Math.min(window.innerWidth - 60, newLeft));
         newTop = Math.max(10, Math.min(window.innerHeight - 60, newTop));
 
@@ -1046,7 +1063,6 @@ function initDraggableRefreshBtn() {
         if (hasMoved) {
             localStorage.setItem('refreshBtnLeft', parseInt(btn.style.left));
             localStorage.setItem('refreshBtnTop', parseInt(btn.style.top));
-            // Предотвращаем клик, если было перетаскивание
             btn.addEventListener('click', (e) => e.stopPropagation(), { once: true });
         }
     };
@@ -1109,7 +1125,6 @@ async function loadAllData(silent = false) {
     document.getElementById('ordFilterManager').innerHTML = mgrOptions;
     document.getElementById('ordFilterManager').value = managers.includes(currentManagerFilter) ? currentManagerFilter : 'ALL';
     
-    // Заполняем фильтры для Канбана
     document.getElementById('kanbanFilterManager').innerHTML = mgrOptions;
 
     renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList(); renderKanban();
@@ -1140,6 +1155,92 @@ function switchTab(tab) {
   if (tab === 'kanban') { renderKanban(); applyKanbanScale(); syncKanbanScrollUI(); }
 }
 
+// --- УЧЁТ БРАКА (СПИСАНИЕ БУМАГИ / МАТЕРИАЛА) ---
+function openDefectModal(orderId, itemId) {
+  const isAllowed = ['admin', 'boss', 'production'].includes(state.user.role);
+  if (!isAllowed) return alert('У вас нет прав на фиксацию брака.');
+
+  const order = state.orders.find(o => o.id === orderId);
+  const item = order ? (order.order_items || []).find(i => i.id === itemId) : null;
+  if (!order || !item) return;
+
+  const mat = item.material_id ? state.materials.find(m => m.id === item.material_id) : null;
+  if (!mat) {
+    return alert('У этой позиции не выбран материал со склада (или он введён вручную). Выберите материал со склада в карточке заказа, чтобы списывать брак автоматически.');
+  }
+
+  const unit = mat.unit || 'лист';
+  document.getElementById('defectOrderId').value = orderId;
+  document.getElementById('defectItemId').value = itemId;
+  document.getElementById('defectQty').value = '';
+  document.getElementById('defectReason').value = '';
+  document.getElementById('defectQtyLabel').textContent = `Количество брака (${unit})`;
+  document.getElementById('defectInfoBox').innerHTML = `
+    <div><strong>Заказ №${order.number}</strong> · Позиция ${item.seq}: <strong>${item.item_name}</strong></div>
+    <div style="margin-top:4px;">Материал: <strong>${mat.name}</strong></div>
+    <div style="margin-top:2px; color:var(--primary);">Остаток на складе: <strong>${mat.qty} ${unit}</strong></div>
+  `;
+  document.getElementById('defectModal').classList.add('open');
+  setTimeout(() => document.getElementById('defectQty').focus(), 50);
+}
+
+async function confirmDefect() {
+  const orderId = document.getElementById('defectOrderId').value;
+  const itemId = document.getElementById('defectItemId').value;
+  const qty = Number(document.getElementById('defectQty').value);
+  const reason = document.getElementById('defectReason').value.trim();
+
+  if (!qty || isNaN(qty) || qty <= 0) return alert('Введите корректное количество брака больше 0.');
+
+  const order = state.orders.find(o => o.id === orderId);
+  const item = order ? (order.order_items || []).find(i => i.id === itemId) : null;
+  const mat = item && item.material_id ? state.materials.find(m => m.id === item.material_id) : null;
+
+  if (!order || !item || !mat) return alert('Не найдены данные заказа, позиции или материала.');
+
+  if (Number(mat.qty) < qty) {
+    return alert(`Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty} ${mat.unit || 'лист'}, списание брака: ${qty}.`);
+  }
+
+  const btn = document.getElementById('btnConfirmDefect');
+  btn.disabled = true;
+  btn.textContent = 'Списание...';
+
+  try {
+    const newQty = Number(mat.qty) - qty;
+    const { error: matErr } = await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
+    if (matErr) throw matErr;
+
+    const unit = mat.unit || 'лист';
+    const reasonSuffix = reason ? ` · Причина: ${reason}` : '';
+
+    await db.from('stock_logs').insert([{
+      material_id: mat.id,
+      material_name: mat.name,
+      order_id: order.id,
+      order_number: `Брак №${order.number}`,
+      qty: qty,
+      author_name: state.user.name,
+      unit: unit
+    }]);
+
+    await db.from('journal_logs').insert([{
+      log_text: `Брак по заказу №${order.number}, позиция "${item.item_name}": списано ${qty} ${unit} ("${mat.name}")${reasonSuffix}`,
+      author_name: state.user.name
+    }]);
+
+    closeModal('defectModal');
+    const scrollY = window.scrollY;
+    await loadAllData(true);
+    window.scrollTo(0, scrollY);
+  } catch (err) {
+    alert('Ошибка при списании брака: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Списать брак';
+  }
+}
+
 // --- КАРТОЧКА ЗАКАЗА (ПРОСМОТР КАК ВО ВКЛАДКЕ ЗАКАЗЫ) ---
 function buildOrderCardHtml(o, options = {}) {
     const hideCheckbox = !!options.hideCheckbox;
@@ -1162,8 +1263,9 @@ function buildOrderCardHtml(o, options = {}) {
     const clientManager = o.clients && o.clients.manager_id ? state.staffList.find(s => s.id === o.clients.manager_id) : null;
 
     const itemsHtml = items.sort((a,b)=>a.seq-b.seq).map(item => {
-      const matName = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.name || 'Материал удален') : (item.material_manual || 'Без материала');
-      const matUnit = item.material_id ? (state.materials.find(m=>m.id===item.material_id)?.unit || 'лист') : 'лист';
+      const matObj = item.material_id ? state.materials.find(m=>m.id===item.material_id) : null;
+      const matName = item.material_id ? (matObj?.name || 'Материал удален') : (item.material_manual || 'Без материала');
+      const matUnit = matObj?.unit || 'лист';
       const typeBadge = item.item_type === 'sub' ? `<span style="color:var(--warning); font-size:10px; border:1px solid var(--warning); padding:1px 4px; border-radius:4px; margin-left:5px;">Переразмещение</span>` : `<span style="color:var(--primary); font-size:10px; border:1px solid var(--primary); padding:1px 4px; border-radius:4px; margin-left:5px;">Своё пр-во</span>`;
       const itemCommentHtml = item.comment ? `<div style="font-size:12px; color:var(--text); background:rgba(255,255,255,0.05); padding:4px 8px; border-radius:4px; margin-top:4px; word-break: break-word; overflow-wrap: anywhere;"><b>💬 Позиция:</b> ${item.comment}</div>` : '';
       let paperHtml = '';
@@ -1198,6 +1300,10 @@ function buildOrderCardHtml(o, options = {}) {
           }
           if (item.status === 'issued' && (isManager || isBoss)) { itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Вернуть</button>`; }
           if (item.status !== 'issued') { itemActions += `<button class="btn btn-danger btn-sm" onclick="toggleItemStop('${item.id}', '${o.id}')">Стоп</button>`; }
+      }
+
+      if ((isProd || isBoss) && matObj) {
+          itemActions += `<button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger)" onclick="openDefectModal('${o.id}', '${item.id}')">📄 Брак (${matUnit})</button>`;
       }
 
       let statusBlock = `<span class="status-badge ${stClass[item.status]}" style="font-size:11px; padding:3px 8px;">${stMap[item.status]}</span>`;
@@ -1297,7 +1403,6 @@ function initKanbanScrollControls() {
   board.addEventListener('scroll', syncKanbanScrollUI, { passive: true });
   window.addEventListener('resize', syncKanbanScrollUI);
 
-  // Прокрутка колесиком мыши влево-вправо (при Shift+колесо или горизонтальном колесе)
   board.addEventListener('wheel', (e) => {
     if (e.shiftKey && Math.abs(e.deltaY) > 0) {
       e.preventDefault();
@@ -1308,7 +1413,6 @@ function initKanbanScrollControls() {
     }
   }, { passive: false });
 
-  // Скролл двумя пальцами на телефоне
   let twoFingerPrevX = null;
   board.addEventListener('touchstart', (e) => {
     if (e.touches && e.touches.length === 2) {
@@ -1378,7 +1482,6 @@ function renderKanban() {
   const cols = ['in_queue', 'in_work', 'post', 'ready', 'issued'];
   const allowDrag = canDragOnKanban();
 
-  // Очищаем колонки
   cols.forEach(c => {
     const colEl = document.getElementById(`kanban-${c}`);
     if (colEl) colEl.innerHTML = '';
@@ -1394,10 +1497,8 @@ function renderKanban() {
   const kanbanEntries = [];
 
   state.orders.forEach(o => {
-    // 1. Фильтр по менеджеру
     if (filterMgr !== 'ALL' && o.manager !== filterMgr) return;
 
-    // 2. Поиск
     if (filterQuery) {
         const cName = o.clients ? o.clients.name.toLowerCase() : '';
         const matchOrder = o.number.toLowerCase().includes(filterQuery) || cName.includes(filterQuery);
@@ -1405,7 +1506,6 @@ function renderKanban() {
         if (!matchOrder && !matchItem) return;
     }
 
-    // 3. Фильтр по дате
     if (o.due_date) {
       const dueDate = new Date(o.due_date + 'T00:00:00');
       if (filterDay === 'today' && dueDate.getTime() !== today.getTime()) return;
@@ -1445,7 +1545,6 @@ function renderKanban() {
       ${item.comment ? `<div class="kanban-card-items">💬 ${item.comment}</div>` : ''}
     `;
 
-    // Клик по позиции открывает карточку всего заказа (как во вкладке Заказы)
     card.onclick = (e) => {
         if (card.classList.contains('dragging')) return;
         openOrderCardModal(o.id);
@@ -1454,14 +1553,12 @@ function renderKanban() {
     container.appendChild(card);
   });
 
-  // Обновляем счетчики по позициям в колонках
   cols.forEach(c => {
     const count = kanbanEntries.filter(entry => entry.item.status === c).length;
     const badge = document.getElementById(`kanban-count-${c}`);
     if (badge) badge.textContent = count;
   });
 
-  // Инициализация Sortable для каждой колонки: без сортировки внутри колонки и с защитой от случайного drag
   cols.forEach(c => {
     const el = document.getElementById(`kanban-${c}`);
     if (!el) return;
@@ -1496,58 +1593,73 @@ function renderKanban() {
   syncKanbanScrollUI();
 }
 
+function populatePrinterSelect() {
+  const sel = document.getElementById('selectPrinter');
+  const printers = state.staffList.filter(s => !!s.is_printer);
+  if (printers.length > 0) {
+    sel.innerHTML = printers.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    return true;
+  }
+  const prodStaff = state.staffList.filter(s => s.role === 'production');
+  if (prodStaff.length > 0) {
+    sel.innerHTML = prodStaff.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    return true;
+  }
+  sel.innerHTML = '';
+  alert('В системе не отмечен ни один сотрудник с подролью «Печатник». Отметьте печатника в разделе «Настройки».');
+  return false;
+}
+
 async function handleKanbanItemDrop(orderId, itemId, newStatus) {
   if (!canDragOnKanban()) {
     alert('У вас нет прав на перемещение позиций на канбан-доске.');
-    await loadAllData(true);
+    renderKanban();
     return;
   }
 
   const order = state.orders.find(o => o.id === orderId);
   const item = order ? (order.order_items || []).find(i => i.id === itemId) : null;
-  if (!order || !item) return;
-
-  if (item.status === newStatus) return;
-
-  // Запрет менеджерам ставить статус "В работу" (in_queue) — на канбане drag доступен только производству/боссам/админам,
-  // но на всякий случай проверяем правило для "В работу"
-  if (newStatus === 'in_queue' && state.user.role === 'production') {
-    alert('Статус "В работу" могут ставить только менеджеры и боссы.');
-    await loadAllData(true);
+  if (!order || !item) {
+    renderKanban();
     return;
   }
 
-  // Перевод в печать: проверка прав печатника + выбор печатника + списание бумаги
+  if (item.status === newStatus) {
+    renderKanban();
+    return;
+  }
+
+  if (newStatus === 'in_queue' && state.user.role === 'production') {
+    alert('Статус "В работу" могут ставить только менеджеры и боссы.');
+    renderKanban();
+    return;
+  }
+
   if (newStatus === 'in_work') {
     if (item.item_type === 'sub') {
       alert('Ошибка: Для переразмещения нет статуса "В печати".');
-      await loadAllData(true);
+      renderKanban();
       return;
     }
-    if (!state.user.is_printer && !['admin', 'boss'].includes(state.user.role)) {
+    const isBossOrAdmin = ['admin', 'boss'].includes(state.user.role);
+    if (!state.user.is_printer && !isBossOrAdmin) {
       alert('У вас нет прав на перевод в печать.');
-      await loadAllData(true);
+      renderKanban();
       return;
     }
-    if (state.user.role === 'production' && state.user.is_printer) {
+    if (isBossOrAdmin || (state.user.role === 'production' && state.user.is_printer)) {
+      if (!populatePrinterSelect()) {
+        renderKanban();
+        return;
+      }
       pendingPrintItemId = itemId;
       pendingPrintOrderId = orderId;
-      const sel = document.getElementById('selectPrinter');
-      const printers = state.staffList.filter(s => s.role === 'production' && s.is_printer);
-      if (printers.length === 0) {
-        sel.innerHTML = `<option value="${state.user.name}">${state.user.name}</option>`;
-      } else {
-        sel.innerHTML = printers.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
-      }
       document.getElementById('printerModal').classList.add('open');
       return;
     }
-    const printerName = ['admin', 'boss'].includes(state.user.role) ? state.user.name : null;
-    await executeChangeItemStatus(itemId, orderId, 'in_work', printerName);
-    return;
   }
 
-  await executeChangeItemStatus(itemId, orderId, newStatus, null);
+  await executeChangeItemStatus(itemId, orderId, newStatus, null, { fromKanban: true });
 }
 
 function cancelPrintModal() {
@@ -1680,7 +1792,12 @@ function renderStockLogs() {
   if (!state.stockLogs.length) { el.innerHTML = '<div class="empty">Движений по складу нет</div>'; return; }
   el.innerHTML = state.stockLogs.map(log => {
     let user = log.author_name || 'Система';
-    let typeStr = log.order_number === 'Инвентаризация' ? `<span style="color:var(--primary)">Инвентаризация</span>` : `по заказу №${log.order_number}`;
+    const isDefect = String(log.order_number || '').startsWith('Брак');
+    let typeStr = log.order_number === 'Инвентаризация'
+      ? `<span style="color:var(--primary)">Инвентаризация</span>`
+      : isDefect
+        ? `<span style="color:var(--danger); font-weight:700;">${log.order_number}</span>`
+        : `по заказу №${log.order_number}`;
     let qtyStr = log.qty > 0 ? `<span style="color:var(--success)">+${log.qty}</span>` : `<span style="color:var(--danger)">${log.qty}</span>`;
     if (log.order_number !== 'Инвентаризация' && log.qty > 0) { qtyStr = `<span style="color:var(--danger)">-${log.qty}</span>`; }
     const unit = log.unit || (state.materials.find(m => m.id === log.material_id)?.unit) || 'лист';
@@ -1831,6 +1948,27 @@ function renderAnalytics() {
     });
   });
 
+  const defectLogs = (state.stockLogs || []).filter(log => {
+    if (!String(log.order_number || '').startsWith('Брак')) return false;
+    if (!log.created_at) return true;
+    const d = new Date(log.created_at).toLocaleDateString('en-CA');
+    if (dateFrom && d < dateFrom) return false;
+    if (dateTo && d > dateTo) return false;
+    return true;
+  });
+
+  const defectByMaterial = {};
+  defectLogs.forEach(log => {
+    const unit = log.unit || (state.materials.find(m => m.id === log.material_id)?.unit) || 'лист';
+    const key = `${log.material_name || 'Материал'}__${unit}`;
+    if (!defectByMaterial[key]) {
+      defectByMaterial[key] = { name: log.material_name || 'Материал', unit, qty: 0, count: 0 };
+    }
+    defectByMaterial[key].qty += Math.abs(Number(log.qty || 0));
+    defectByMaterial[key].count += 1;
+  });
+  const sortedDefects = Object.values(defectByMaterial).sort((a, b) => b.qty - a.qty);
+
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
   const allSortedProducts = Object.entries(productStats).sort((a, b) => b[1] - a[1]);
   const sortedProducts = allSortedProducts.slice(0, 7);
@@ -1842,6 +1980,34 @@ function renderAnalytics() {
       <div class="card" style="text-align:center; margin:0;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Не оплачено (Долги)</div><div style="font-size:24px;font-weight:800;color:var(--danger);">${totalDebt.toLocaleString('ru-RU')} ₽</div></div>
       <div class="card" style="text-align:center; margin:0;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Общий оборот</div><div style="font-size:24px;font-weight:800;">${totalTurnover.toLocaleString('ru-RU')} ₽</div></div>
     </div>
+
+    <div class="card" style="margin-bottom:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <h3 style="margin:0;">📄 Сводка по браку</h3>
+        <span class="badge badge-low">Записей брака: ${defectLogs.length}</span>
+      </div>
+      ${sortedDefects.length ? `
+        <table style="width:100%; border-collapse:collapse; font-size:13px;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border); text-align:left;">
+              <th style="padding:8px 4px;">Материал</th>
+              <th style="padding:8px 4px; text-align:right;">Случаев</th>
+              <th style="padding:8px 4px; text-align:right; color:var(--danger);">Списано брака</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sortedDefects.map(d => `
+              <tr style="border-bottom:1px solid var(--border);">
+                <td style="padding:8px 4px; font-weight:bold;">${d.name}</td>
+                <td style="padding:8px 4px; text-align:right; color:var(--muted);">${d.count}</td>
+                <td style="padding:8px 4px; text-align:right; color:var(--danger); font-weight:700;">${d.qty} ${d.unit}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      ` : '<div class="empty" style="padding:14px;">За выбранный период брак не зафиксирован</div>'}
+    </div>
+
     <div class="row-2" style="margin-bottom:12px; grid-template-columns: 1fr; gap: 12px;">
       <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;"><h3 style="margin-top:0; font-size:16px;">Выручка и долги по менеджерам</h3><div style="flex:1; position:relative; min-height:250px;"><canvas id="managerChart"></canvas></div></div>
       
@@ -1917,25 +2083,18 @@ function renderAnalytics() {
 }
 
 function handlePrintClick(itemId, orderId) {
-    if (!state.user.is_printer) return alert('У вас нет прав на печать тиража.');
-    
+    const isBossOrAdmin = ['admin', 'boss'].includes(state.user.role);
+    if (!state.user.is_printer && !isBossOrAdmin) return alert('У вас нет прав на печать тиража.');
+    if (!populatePrinterSelect()) return;
+
     pendingPrintItemId = itemId;
     pendingPrintOrderId = orderId;
-    
-    const sel = document.getElementById('selectPrinter');
-    const printers = state.staffList.filter(s => s.role === 'production' && s.is_printer);
-    
-    if (printers.length === 0) {
-        sel.innerHTML = `<option value="${state.user.name}">${state.user.name}</option>`;
-    } else {
-        sel.innerHTML = printers.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
-    }
-    
     document.getElementById('printerModal').classList.add('open');
 }
 
 async function confirmPrint() {
     const printerName = document.getElementById('selectPrinter').value;
+    if (!printerName) return alert('Выберите печатника');
     closeModal('printerModal');
     
     if (pendingPrintItemId && pendingPrintOrderId) {
@@ -1943,7 +2102,7 @@ async function confirmPrint() {
         const orderId = pendingPrintOrderId;
         pendingPrintItemId = null;
         pendingPrintOrderId = null;
-        await executeChangeItemStatus(itemId, orderId, 'in_work', printerName);
+        await executeChangeItemStatus(itemId, orderId, 'in_work', printerName, { fromKanban: true });
     }
 }
 
@@ -1965,35 +2124,56 @@ async function changeItemStatus(itemId, orderId, newStatus) {
     if (newStatus === 'new' && !['admin', 'boss', 'manager'].includes(state.user.role)) {
         return alert('Статус "Согласование" могут ставить только менеджеры и боссы.');
     }
-    if (newStatus === 'in_work' && (state.user.role === 'admin' || state.user.role === 'boss')) {
-        return executeChangeItemStatus(itemId, orderId, newStatus, state.user.name);
+    if (newStatus === 'in_work' && ['admin', 'boss'].includes(state.user.role)) {
+        if (!populatePrinterSelect()) return;
+        pendingPrintItemId = itemId;
+        pendingPrintOrderId = orderId;
+        document.getElementById('printerModal').classList.add('open');
+        return;
     }
-    if (newStatus !== 'in_work') {
-        return executeChangeItemStatus(itemId, orderId, newStatus, null);
-    }
+    return executeChangeItemStatus(itemId, orderId, newStatus, null);
 }
 
-async function executeChangeItemStatus(itemId, orderId, newStatus, printerName = null) {
+async function executeChangeItemStatus(itemId, orderId, newStatus, printerName = null, opts = {}) {
   const order = state.orders.find(o => o.id === orderId); if (!order) return;
   const item = order.order_items.find(i => i.id === itemId); if (!item) return;
 
   if (item.item_type === 'sub') {
-      if (newStatus === 'in_work') return alert('Ошибка: Для переразмещения нет статуса "В печати".');
-      if (!item.is_delivered && ['post', 'ready', 'issued'].includes(newStatus)) { return alert('Ошибка: Сначала отметьте "Привезли", чтобы сменить статус.'); }
+      if (newStatus === 'in_work') {
+        alert('Ошибка: Для переразмещения нет статуса "В печати".');
+        if (opts.fromKanban) renderKanban();
+        return;
+      }
+      if (!item.is_delivered && ['post', 'ready', 'issued'].includes(newStatus)) {
+        alert('Ошибка: Сначала отметьте "Привезли", чтобы сменить статус.');
+        if (opts.fromKanban) renderKanban();
+        return;
+      }
   }
 
   let updateData = { status: newStatus };
-  if (newStatus === 'in_work' && item.status !== 'in_work' && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
-      try {
-          const mat = state.materials.find(m => m.id === item.material_id);
-          if (mat) {
-              if (Number(mat.qty) < Number(item.spent_sheets)) { return alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0 в заказе, чтобы не списывать.`); }
-              const newQty = Number(mat.qty) - Number(item.spent_sheets);
-              await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
-              await db.from('stock_logs').insert([{ material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, author_name: state.user.name, unit: mat.unit || 'лист' }]);
+  const deductStatuses = ['in_work', 'post', 'ready', 'issued'];
+
+  if (deductStatuses.includes(newStatus) && !item.paper_deducted && Number(item.spent_sheets) > 0 && item.material_id) {
+      const mat = state.materials.find(m => m.id === item.material_id);
+      if (mat) {
+          if (Number(mat.qty) < Number(item.spent_sheets)) {
+              alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${item.spent_sheets}.\nВы можете поставить расход 0 в заказе, чтобы не списывать.`);
+              if (opts.fromKanban) renderKanban();
+              return;
           }
-          updateData.paper_deducted = true;
-      } catch (err) { console.error("Ошибка списания материала:", err); }
+          try {
+              const newQty = Number(mat.qty) - Number(item.spent_sheets);
+              const { error: matUpdErr } = await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
+              if (matUpdErr) throw matUpdErr;
+              await db.from('stock_logs').insert([{ material_id: mat.id, material_name: mat.name, order_id: order.id, order_number: order.number, qty: item.spent_sheets, author_name: state.user.name, unit: mat.unit || 'лист' }]);
+              updateData.paper_deducted = true;
+          } catch (err) {
+              alert("Ошибка списания материала: " + err.message);
+              if (opts.fromKanban) renderKanban();
+              return;
+          }
+      }
   }
   
   if (newStatus === 'in_work' && printerName) {
@@ -2001,8 +2181,12 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
   }
 
   const { error } = await db.from('order_items').update(updateData).eq('id', itemId);
-  if (error) return alert(error.message);
-  await db.from('journal_logs').insert([{ log_text: `Заказ №${order.number}, позиция "${item.item_name}": ${stTranslate[item.status] || item.status} → ${stTranslate[newStatus] || newStatus} ${printerName ? '(Печатал: ' + printerName + ')' : ''}`, author_name: state.user.name }]);
+  if (error) {
+    alert(error.message);
+    if (opts.fromKanban) renderKanban();
+    return;
+  }
+  await db.from('journal_logs').insert([{ log_text: `Заказ №${order.number}, позиция "${item.item_name}": ${stTranslate[item.status] || item.status} → ${stTranslate[newStatus] || newStatus} ${printerName ? '(Печатник: ' + printerName + ')' : ''}`, author_name: state.user.name }]);
   await recalculateOrderStatus(orderId);
 }
 
@@ -2027,7 +2211,6 @@ function openOrderModal(id = null) {
     const client = state.clients.find(c => c.id === o.client_id);
     document.getElementById('ordClientSearch').value = client ? client.name : '';
     document.getElementById('ordClient').value = o.client_id || '';
-    // Устанавливаем менеджера заказа
     if (!managers.find(m => m.name === o.manager) && o.manager) {
         managerSelect.innerHTML += `<option value="${o.manager}">${o.manager}</option>`;
     }
