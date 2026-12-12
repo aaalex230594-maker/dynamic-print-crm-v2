@@ -238,6 +238,19 @@ body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
 #stockList .orders-table-wrap { max-height: calc(100dvh - 260px); }
 @media (max-width: 640px) { .orders-table.stock-table .col-cat { display: none; } }
 
+/* Развёрнутые позиции заказа в списке */
+.row-toggle { cursor: pointer; color: var(--muted); margin-right: 5px; font-size: 10px; user-select: none; }
+.row-toggle:hover { color: var(--primary); }
+.orders-table tbody tr.expand-row { cursor: default; }
+.orders-table .expand-row td { padding: 0; white-space: normal; background: var(--bg); }
+.expand-wrap { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.expand-item { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+.expand-title { font-weight: 700; font-size: 13px; }
+.expand-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.expand-comment { font-size: 12px; margin-top: 4px; }
+.expand-right { text-align: right; white-space: nowrap; flex-shrink: 0; }
+.expand-printer { font-size: 11px; color: var(--primary); margin-top: 2px; }
+
 /* В режиме списка таблица шире карточек — расширяем контейнер, а верхние блоки держим по центру */
 body.orders-wide .container { max-width: 1600px; }
 body.orders-wide .staff-bar,
@@ -970,6 +983,8 @@ const THEME_KEY = 'print_crm_theme';
 const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [] };
+let expandedOrders = new Set();
+let orderRowClickTimer = null;
 let draftOrderItems = [];
 let selectedOrders = [];
 let calcItems = [];
@@ -1131,6 +1146,56 @@ function getOrderDueMeta(o) {
   return { text: d.toLocaleDateString('ru-RU') + (timeStr ? ' ' + timeStr : ''), cls: cls };
 }
 
+/* Разворот позиций заказа прямо в списке: одиночный клик — карточка, двойной — позиции */
+function onOrderRowClick(e, id) {
+  if (e && e.detail > 1) return;
+  clearTimeout(orderRowClickTimer);
+  orderRowClickTimer = setTimeout(() => { openOrderCardModal(id); }, 230);
+}
+
+function onOrderRowDblClick(e, id) {
+  clearTimeout(orderRowClickTimer);
+  toggleExpandedOrder(id);
+}
+
+function toggleExpandedOrder(id) {
+  if (expandedOrders.has(id)) { expandedOrders.delete(id); } else { expandedOrders.add(id); }
+  renderOrders();
+}
+
+function buildOrderExpandHtml(o) {
+  const items = (o.order_items || []).slice().sort((a, b) => a.seq - b.seq);
+  if (!items.length) {
+    return `<tr class="expand-row"><td colspan="12"><div class="expand-wrap"><div class="empty" style="padding:8px">В заказе нет позиций</div></div></td></tr>`;
+  }
+  const rows = items.map(it => {
+    const matObj = it.material_id ? state.materials.find(m => m.id === it.material_id) : null;
+    const matName = it.material_id ? (matObj ? matObj.name : 'Материал удалён') : (it.material_manual || 'Без материала');
+    const unit = matObj ? (matObj.unit || 'лист') : 'лист';
+    const typeBadge = it.item_type === 'sub'
+      ? '<span class="type-badge type-sub">Переразм.</span>'
+      : '<span class="type-badge type-own">Своё</span>';
+    const spent = Number(it.spent_sheets) > 0
+      ? ` · расход ${it.spent_sheets} ${escapeHtml(unit)}.${it.paper_deducted ? ' (списано)' : ''}`
+      : '';
+    const printer = it.printer_name ? `<div class="expand-printer">🖨️ ${escapeHtml(it.printer_name)}</div>` : '';
+    const comment = it.comment ? `<div class="expand-comment">💬 ${escapeHtml(it.comment)}</div>` : '';
+    return `<div class="expand-item">
+      <div style="flex:1; min-width:0;">
+        <div class="expand-title">${it.seq}. ${escapeHtml(it.item_name || 'Без названия')} ${typeBadge}</div>
+        <div class="expand-meta">${escapeHtml(it.format || '')} ${escapeHtml(it.color || '')} · ${escapeHtml(matName)}${spent}</div>
+        ${comment}
+      </div>
+      <div class="expand-right">
+        <span class="status-badge ${ST_CLASS_MAP[it.status] || ''}" style="font-size:10px; padding:2px 7px;">${stTranslate[it.status] || it.status}</span>
+        <div style="margin-top:4px; font-weight:700;">${it.qty} шт · ${Number(it.sum || 0).toLocaleString('ru-RU')} ₽</div>
+        ${printer}
+      </div>
+    </div>`;
+  }).join('');
+  return `<tr class="expand-row"><td colspan="12"><div class="expand-wrap">${rows}</div></td></tr>`;
+}
+
 function buildOrdersTableHtml(orders) {
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
   const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
@@ -1163,9 +1228,10 @@ function buildOrdersTableHtml(orders) {
     const statusHtml = st.mixed
       ? `<span class="status-badge" style="background:var(--bg); border:1px solid var(--border); color:var(--muted);">${st.label}</span>`
       : `<span class="status-badge ${ST_CLASS_MAP[o.status] || ''}">${st.label}</span>`;
-    return `<tr class="orders-row${o.is_paid ? ' row-paid' : ''}${o.status === 'stop' ? ' row-stop' : ''}" onclick="openOrderCardModal('${o.id}')">
+    const isExpanded = expandedOrders.has(o.id);
+    return `<tr class="orders-row${o.is_paid ? ' row-paid' : ''}${o.status === 'stop' ? ' row-stop' : ''}" onclick="onOrderRowClick(event, '${o.id}')" ondblclick="onOrderRowDblClick(event, '${o.id}')">
       <td class="cell-check" onclick="event.stopPropagation()">${canSelect ? `<input type="checkbox" ${isSelected ? 'checked' : ''} onchange="toggleOrderSelection('${o.id}')" title="Выбрать заказ">` : ''}</td>
-      <td class="cell-num">${escapeHtml(o.number)}</td>
+      <td class="cell-num"><span class="row-toggle" onclick="event.stopPropagation(); toggleExpandedOrder('${o.id}')" title="Показать позиции заказа">${isExpanded ? '▾' : '▸'}</span>${escapeHtml(o.number)}</td>
       <td class="cell-client"><span class="ell" title="${escapeHtml(clientName)}">${escapeHtml(clientName)}</span></td>
       <td class="cell-status col-status">${statusHtml}</td>
       <td class="col-items"><span class="ell" title="${escapeHtml(fullNames)}">${escapeHtml(shortNames)}</span><span class="items-count">${items.length} поз.</span></td>
@@ -1176,7 +1242,7 @@ function buildOrdersTableHtml(orders) {
       <td class="cell-due ${due.cls}">${due.text}</td>
       <td class="col-created">${createdStr}</td>
       <td class="col-manager"><span class="ell" style="max-width:120px" title="${escapeHtml(o.manager || '')}">${escapeHtml(o.manager || '—')}</span></td>
-    </tr>`;
+    </tr>` + (isExpanded ? buildOrderExpandHtml(o) : '');
   }).join('');
 
   return `<div class="orders-table-wrap">
@@ -2462,7 +2528,12 @@ function renderOrders() {
 
   if (ordersView === 'table') {
     list.innerHTML = '';
+    const prevWrap = tableView.querySelector('.orders-table-wrap');
+    const prevTop = prevWrap ? prevWrap.scrollTop : 0;
+    const prevLeft = prevWrap ? prevWrap.scrollLeft : 0;
     tableView.innerHTML = buildOrdersTableHtml(filtered);
+    const newWrap = tableView.querySelector('.orders-table-wrap');
+    if (newWrap) { newWrap.scrollTop = prevTop; newWrap.scrollLeft = prevLeft; }
     applyOrdersScale();
   } else {
     tableView.innerHTML = '';
