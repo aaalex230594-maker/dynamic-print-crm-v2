@@ -425,7 +425,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
         <button class="btn btn-primary" id="btnAddOrder" onclick="openOrderModal()">+ Заказ</button>
       </div>
       
-      <div class="filter-row" style="margin-top:8px; border-top:1px solid var(--border); padding-top:8px;">
+      <div class="filter-row" id="rowExcelOrders" style="margin-top:8px; border-top:1px solid var(--border); padding-top:8px;">
         <button class="btn btn-success" style="flex:1" onclick="openExcelModal()">📥 Выгрузить в Excel</button>
       </div>
 
@@ -518,6 +518,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       <select id="stockCategoryFilter" onchange="renderStock()" style="width: 200px; flex:none;">
          <option value="ALL">Все категории</option>
          <option value="Бумага и картон">Бумага и картон</option>
+         <option value="Дизайнерская бумага">Дизайнерская бумага</option>
          <option value="СКЛП">СКЛП</option>
          <option value="СКЛБ">СКЛБ</option>
          <option value="Плёнка для ламинации">Плёнка для ламинации</option>
@@ -525,7 +526,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
          <option value="Расходники">Расходники</option>
       </select>
       <button class="btn btn-primary" onclick="openItemModal()">+ Материал</button>
-      <button class="btn btn-success" onclick="downloadStockExcel()">📥 Excel</button>
+      <button class="btn btn-success" id="btnExcelStock" onclick="downloadStockExcel()">📥 Excel</button>
     </div>
     <div id="stockList"></div>
   </section>
@@ -539,6 +540,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
         <button class="btn btn-primary btn-sm" style="width:100%" onclick="openServiceModal()">+ Добавить услугу в справочник</button>
       </div>
 
+      <input type="text" id="servicesSearch" placeholder="Поиск услуги..." oninput="renderServicesList()" style="margin-bottom:10px;" />
       <div id="servicesList" style="margin-bottom:20px; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px; max-height:200px; overflow-y:auto;">
         <div class="empty" style="padding:10px">Справочник пуст</div>
       </div>
@@ -578,7 +580,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
           </div>
         </div>
       </div>
-      <div class="filter-row">
+      <div class="filter-row" id="rowExcelAnalytics">
         <button class="btn btn-success" style="flex:1" onclick="downloadAnalyticsExcel()">📥 Выгрузить в Excel</button>
       </div>
     </div>
@@ -623,6 +625,12 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
         <button class="btn btn-success btn-sm" style="width:100%" onclick="addStaff()">Создать аккаунт</button>
       </div>
       <div id="staffList"></div>
+    </div>
+    <div class="card" style="margin-top:12px;">
+      <h3 style="margin-top:0">Резервная копия</h3>
+      <p style="font-size:12px;color:var(--muted); margin-top:-4px;">Скачивает все данные одним файлом: заказы, позиции, клиентов, склад, услуги, сотрудников, журналы.</p>
+      <button class="btn btn-primary" style="width:100%" id="btnBackup" onclick="downloadBackup()">💾 Скачать бэкап</button>
+      <div id="backupStatus" style="font-size:12px;color:var(--muted); margin-top:8px; line-height:1.4;"></div>
     </div>
   </section>
 </div>
@@ -877,6 +885,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <label>Категория</label>
     <select id="itemCategory" onchange="autoSelectUnit(this.value)">
       <option value="Бумага и картон">Бумага и картон</option>
+      <option value="Дизайнерская бумага">Дизайнерская бумага</option>
       <option value="СКЛП">СКЛП</option>
       <option value="СКЛБ">СКЛБ</option>
       <option value="Плёнка для ламинации">Плёнка для ламинации</option>
@@ -1573,6 +1582,10 @@ async function handleLoginSuccess(email) {
   document.getElementById('nav-calc').classList.toggle('hidden', !isManager); 
   document.getElementById('nav-history').classList.remove('hidden');
   document.getElementById('nav-settings').classList.toggle('hidden', !isBoss);
+  ['rowExcelOrders', 'rowExcelAnalytics', 'btnExcelStock'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !isBoss);
+  });
   document.getElementById('btn-journal-orders').classList.toggle('hidden', !isBoss);
   
   if (!isBoss) { switchJournalTab('stock'); }
@@ -2303,8 +2316,12 @@ function cancelPrintModal() {
 function renderServicesList() {
   const container = document.getElementById('servicesList');
   if (!container) return;
+  const searchEl = document.getElementById('servicesSearch');
+  const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
   if (!state.services.length) { container.innerHTML = '<div class="empty" style="padding:10px">Справочник пуст</div>'; return; }
-  container.innerHTML = state.services.map(s => `
+  const list = q ? state.services.filter(s => (s.name || '').toLowerCase().includes(q) || (s.unit || '').toLowerCase().includes(q)) : state.services;
+  if (!list.length) { container.innerHTML = '<div class="empty" style="padding:10px">Ничего не найдено</div>'; return; }
+  container.innerHTML = list.map(s => `
     <div class="service-item">
       <div class="service-info"><span style="font-weight:600">${s.name}</span><span class="service-price">${s.price} ₽ / ${s.unit}</span></div>
       <div style="display:flex; gap:4px;"><button class="btn btn-sm btn-outline" onclick="openServiceModal('${s.id}')">✏️</button><button class="btn btn-sm btn-outline" style="color:var(--danger)" onclick="deleteService('${s.id}')">✕</button></div>
@@ -3085,7 +3102,7 @@ function addOrderItemBlock() {
 }
 
 /* --- Материалы для позиций заказа: только бумага, СКЛП и СКЛБ --- */
-const PAPER_CATEGORIES = ['Бумага и картон', 'СКЛП', 'СКЛБ'];
+const PAPER_CATEGORIES = ['Бумага и картон', 'Дизайнерская бумага', 'СКЛП', 'СКЛБ'];
 function isPaperMaterial(m) { return PAPER_CATEGORIES.includes(m.category || 'Бумага и картон'); }
 function getPaperMaterials() { return (state.materials || []).filter(isPaperMaterial); }
 
@@ -3166,51 +3183,65 @@ function openPrintCalc(idx) {
   document.getElementById('printCalcModal').classList.add('open');
 }
 
+function readPrintCalcParams() {
+  const parts = String(document.getElementById('pcSheet').value || '320x450').split('x').map(Number);
+  return {
+    iw: Number(document.getElementById('pcItemW').value),
+    ih: Number(document.getElementById('pcItemH').value),
+    qty: Number(document.getElementById('pcQty').value),
+    sw: parts[0],
+    sh: parts[1],
+    gap: Number(document.getElementById('pcGap').value) || 0,
+    setup: Number(document.getElementById('pcSetup').value) || 0,
+    sides: Number(document.getElementById('pcSides').value) || 0,
+    paperPrice: Number(document.getElementById('pcPaper').value) || 0,
+    clickPrice: Number(document.getElementById('pcClick').value) || 0,
+    markup: Number(document.getElementById('pcMarkup').value) || 0,
+    manualPer: Number(document.getElementById('pcPerSheet').value) || 0
+  };
+}
+
+function perSheetFor(params) {
+  return params.manualPer > 0 ? Math.floor(params.manualPer) : calcPerSheet(params.sw, params.sh, params.iw, params.ih, params.gap);
+}
+
+function computeTier(params, qty) {
+  const per = perSheetFor(params);
+  if (per <= 0 || qty <= 0) return null;
+  const sheets = Math.ceil(qty / per);
+  const sheetsTotal = sheets + params.setup;
+  const paperCost = sheetsTotal * params.paperPrice;
+  const printCost = sheetsTotal * params.sides * params.clickPrice;
+  const cost = paperCost + printCost;
+  const price = Math.round(cost * (1 + params.markup / 100));
+  return { per: per, sheets: sheets, sheetsTotal: sheetsTotal, paperCost: paperCost, printCost: printCost, cost: cost, price: price, unit: price / qty };
+}
+
 function recalcPrintCalc() {
   const el = document.getElementById('pcResult');
   if (!el) return;
-  const iw = Number(document.getElementById('pcItemW').value);
-  const ih = Number(document.getElementById('pcItemH').value);
-  const qty = Number(document.getElementById('pcQty').value);
-  const parts = String(document.getElementById('pcSheet').value || '320x450').split('x').map(Number);
-  const gap = Number(document.getElementById('pcGap').value) || 0;
-  const setup = Number(document.getElementById('pcSetup').value) || 0;
-  const sides = Number(document.getElementById('pcSides').value) || 0;
-  const paperPrice = Number(document.getElementById('pcPaper').value) || 0;
-  const clickPrice = Number(document.getElementById('pcClick').value) || 0;
-  const markup = Number(document.getElementById('pcMarkup').value) || 0;
-
-  if (!(iw > 0) || !(ih > 0) || !(qty > 0)) {
+  const p = readPrintCalcParams();
+  if (!(p.iw > 0) || !(p.ih > 0) || !(p.qty > 0)) {
     printCalcResult = null;
     el.innerHTML = '<div style="color:var(--muted)">Укажите формат изделия (мм) и тираж</div>';
     return;
   }
-  const autoPer = calcPerSheet(parts[0], parts[1], iw, ih, gap);
-  const manualPer = Number(document.getElementById('pcPerSheet').value) || 0;
-  const per = manualPer > 0 ? Math.floor(manualPer) : autoPer;
-  if (per <= 0) {
+  const r = computeTier(p, p.qty);
+  if (!r) {
     printCalcResult = null;
     el.innerHTML = '<div style="color:var(--danger)">Изделие не помещается на выбранный лист</div>';
     return;
   }
-  const sheets = Math.ceil(qty / per);
-  const sheetsTotal = sheets + setup;
-  const clicks = sheetsTotal * sides;
-  const paperCost = sheetsTotal * paperPrice;
-  const printCost = clicks * clickPrice;
-  const cost = paperCost + printCost;
-  const price = Math.round(cost * (1 + markup / 100));
-  printCalcResult = { qty: qty, per: per, sheets: sheets, sheetsTotal: sheetsTotal, cost: cost, price: price };
-
+  printCalcResult = { qty: p.qty, per: r.per, sheets: r.sheets, sheetsTotal: r.sheetsTotal, cost: r.cost, price: r.price };
   el.innerHTML = `
-    <div class="pc-row"><span>Изделий на листе</span><b>${per} <span style="color:var(--muted); font-weight:400">${manualPer > 0 ? '(вручную)' : '(авто)'}</span></b></div>
-    <div class="pc-row"><span>Листов на тираж</span><b>${sheets}</b></div>
-    <div class="pc-row"><span>Листов с приладкой (+${setup})</span><b>${sheetsTotal}</b></div>
-    <div class="pc-row"><span>Бумага: ${sheetsTotal} × ${paperPrice} ₽</span><b>${paperCost.toLocaleString('ru-RU')} ₽</b></div>
-    <div class="pc-row"><span>Печать: ${clicks} клик. × ${clickPrice} ₽</span><b>${printCost.toLocaleString('ru-RU')} ₽</b></div>
-    <div class="pc-row pc-total"><span>Себестоимость</span><b>${cost.toLocaleString('ru-RU')} ₽</b></div>
-    <div class="pc-row"><span>Наценка ${markup}%</span><b>${(price - cost).toLocaleString('ru-RU')} ₽</b></div>
-    <div class="pc-row pc-total"><span>Цена клиенту</span><b style="color:var(--primary)">${price.toLocaleString('ru-RU')} ₽</b></div>`;
+    <div class="pc-row"><span>Изделий на листе</span><b>${r.per} <span style="color:var(--muted); font-weight:400">${p.manualPer > 0 ? '(вручную)' : '(авто)'}</span></b></div>
+    <div class="pc-row"><span>Листов на тираж</span><b>${r.sheets}</b></div>
+    <div class="pc-row"><span>Листов с приладкой (+${p.setup})</span><b>${r.sheetsTotal}</b></div>
+    <div class="pc-row"><span>Бумага: ${r.sheetsTotal} × ${p.paperPrice} ₽</span><b>${r.paperCost.toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row"><span>Печать: ${r.sheetsTotal * p.sides} клик. × ${p.clickPrice} ₽</span><b>${r.printCost.toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row pc-total"><span>Себестоимость</span><b>${r.cost.toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row"><span>Наценка ${p.markup}%</span><b>${(r.price - r.cost).toLocaleString('ru-RU')} ₽</b></div>
+    <div class="pc-row pc-total"><span>Цена клиенту</span><b style="color:var(--primary)">${r.price.toLocaleString('ru-RU')} ₽</b></div>`;
 }
 
 function applyPrintCalc() {
@@ -3736,6 +3767,54 @@ async function deleteOrder(id) {
       closeModal('orderCardModal');
     }
     await loadAllData();
+  }
+}
+
+/* --- Резервная копия --- */
+async function fetchAllRows(table) {
+  const PAGE = 1000;
+  let from = 0;
+  const all = [];
+  while (true) {
+    const { data, error } = await db.from(table).select('*').order('id').range(from, from + PAGE - 1);
+    if (error) throw error;
+    const rows = data || [];
+    all.push(...rows);
+    if (rows.length < PAGE) break;
+    from += PAGE;
+  }
+  return all;
+}
+
+async function downloadBackup() {
+  const btn = document.getElementById('btnBackup');
+  const statusEl = document.getElementById('backupStatus');
+  const tables = ['orders', 'order_items', 'clients', 'materials', 'services', 'staff', 'order_templates', 'journal_logs', 'stock_logs'];
+  if (btn) { btn.disabled = true; btn.textContent = 'Собираю данные...'; }
+  try {
+    const backup = { app: 'Dynamic Print CRM', exported_at: new Date().toISOString(), counts: {}, tables: {} };
+    for (const t of tables) {
+      if (statusEl) statusEl.textContent = 'Загрузка: ' + t + '…';
+      const rows = await fetchAllRows(t);
+      backup.tables[t] = rows;
+      backup.counts[t] = rows.length;
+    }
+    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+    a.href = url;
+    a.download = 'dynamic_print_backup_' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    const total = tables.reduce((acc, t) => acc + backup.counts[t], 0);
+    if (statusEl) statusEl.textContent = 'Готово. Всего записей: ' + total + ' — ' + tables.map(t => t + ': ' + backup.counts[t]).join(', ');
+  } catch (e) {
+    if (statusEl) statusEl.textContent = 'Ошибка: ' + (e && e.message ? e.message : e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '💾 Скачать бэкап'; }
   }
 }
 
