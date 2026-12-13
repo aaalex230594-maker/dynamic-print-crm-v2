@@ -12,7 +12,6 @@
 <title>Dynamic Print · CRM v2</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
 <style>
 :root{--bg:#f3f4f6;--card:#fff;--text:#111827;--muted:#6b7280;--primary:#1d4ed8;--primary-dark:#1e3a8a;--danger:#dc2626;--success:#15803d;--warning:#d97706;--border:#e5e7eb;--radius:14px;--input-bg:#fff;--shadow:0 1px 3px rgba(0,0,0,.04);--nav-active-bg:#eff6ff}
 [data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--primary:#3b82f6;--primary-dark:#1e3a8a;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b;--border:#334155;--input-bg:#0f172a;--shadow:0 1px 3px rgba(0,0,0,.3);--nav-active-bg:rgba(59,130,246,.15)}
@@ -146,22 +145,6 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .floating-refresh.spinning { animation: spin 1s linear infinite; }
 @keyframes spin { 100% { transform: rotate(360deg); } }
 
-/* Стили для Канбан-доски */
-.kanban-scroll-bar { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
-.kanban-scroll-bar input[type="range"] { flex: 1; padding: 0; height: 8px; border: none; background: var(--border); border-radius: 999px; cursor: pointer; accent-color: var(--primary); }
-.kanban-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 20px; align-items: flex-start; min-height: 60vh; }
-.kanban-col { background: var(--bg); border-radius: 10px; min-width: 250px; max-width: 250px; flex-shrink: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); }
-.kanban-col-body { min-height: 120px; display: flex; flex-direction: column; gap: 8px; }
-.kanban-col-header { font-weight: 800; font-size: 12px; text-transform: uppercase; color: var(--text); padding-bottom: 6px; border-bottom: 2px solid var(--border); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center;}
-.kanban-card { background: var(--card); padding: 10px; border-radius: 6px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(0,0,0,0.05); cursor: pointer; user-select: none; }
-.kanban-card.can-drag { cursor: grab; }
-.kanban-card.can-drag:active { cursor: grabbing; }
-.kanban-card.dragging { opacity: 0.5; }
-.kanban-card-title { font-weight: bold; font-size: 13px; margin-bottom: 2px; color: var(--primary); }
-.kanban-card-client { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
-.kanban-card-meta { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
-.kanban-card-items { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--text); line-height: 1.3; }
-
 /* ===== ВИД ЗАКАЗОВ «СПИСОК» (СТРОКИ, КАК В 1С / EXCEL) ===== */
 .orders-table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: auto; max-height: calc(100vh - 200px); max-height: calc(100dvh - 200px); min-height: 240px; -webkit-overflow-scrolling: touch; }
 .orders-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
@@ -192,7 +175,7 @@ input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 .orders-table .type-own { color: var(--primary); }
 .orders-table .type-sub { color: var(--warning); }
 
-/* Переключатель вида заказов (Карточки / Список / Канбан) */
+/* Переключатель вида заказов (Карточки / Список) */
 .view-switch-bar { display: flex; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin-bottom: 12px; overflow-x: auto; }
 .view-switch-bar .vs-label { font-size: 12px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
 .view-switch-bar .btn { white-space: nowrap; }
@@ -203,13 +186,10 @@ body.focus-view #mainHeader,
 body.focus-view .staff-bar,
 body.focus-view #ordersViewSwitch,
 body.focus-view #mainNav,
-body.focus-view #tab-orders > .filter-panel,
-body.focus-view #tab-kanban > .filter-panel,
-body.focus-view #kanbanScrollBar { display: none !important; }
+body.focus-view #tab-orders > .filter-panel { display: none !important; }
 body.focus-view #mainContainer { max-width: none; padding: 0; margin: 0; }
 body.focus-view #ordersList { padding: 0 8px; }
 body.focus-view .orders-table-wrap { max-height: calc(100dvh - 64px); border-radius: 0; border-left: none; border-right: none; box-shadow: none; }
-body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
 .focus-bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 35; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.35); max-width: calc(100vw - 24px); }
 .focus-bar .focus-scale { display: flex; align-items: center; gap: 6px; }
 .focus-bar .focus-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
@@ -253,6 +233,13 @@ body.focus-view #kanbanBoard { min-height: calc(100dvh - 72px); padding: 8px; }
 .orders-table.stock-table .cell-actions { text-align: right; white-space: nowrap; }
 .orders-table.stock-table .cell-actions .btn { margin-left: 4px; }
 #stockList .orders-table-wrap { max-height: calc(100dvh - 260px); }
+
+/* Справочник услуг — списком */
+.orders-table.services-table tbody tr { cursor: default; }
+.orders-table.services-table .num { text-align: right; font-weight: 700; }
+.orders-table.services-table .cell-actions { text-align: right; white-space: nowrap; }
+.orders-table.services-table .cell-actions .btn { margin-left: 4px; }
+#servicesList .orders-table-wrap { max-height: 50vh; min-height: 0; }
 @media (max-width: 640px) { .orders-table.stock-table .col-cat { display: none; } }
 
 /* Развёрнутые позиции заказа в списке */
@@ -329,12 +316,6 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <button class="btn btn-sm btn-outline" id="fsScale-08" onclick="setOrdersScale('0.8')">80%</button>
     <button class="btn btn-sm btn-outline" id="fsScale-065" onclick="setOrdersScale('0.65')">65%</button>
   </div>
-  <div class="focus-scale hidden" id="focusScaleKanban">
-    <span class="focus-label">Масштаб:</span>
-    <button class="btn btn-sm btn-outline" id="fsKanbanScale-1" onclick="setKanbanScale('1')">100%</button>
-    <button class="btn btn-sm btn-outline" id="fsKanbanScale-08" onclick="setKanbanScale('0.8')">80%</button>
-    <button class="btn btn-sm btn-outline" id="fsKanbanScale-065" onclick="setKanbanScale('0.65')">65%</button>
-  </div>
   <button class="btn btn-sm btn-primary" onclick="toggleFocusMode()" title="Выйти из полноэкранного режима">✕ Выйти</button>
 </div>
 
@@ -374,7 +355,6 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <span class="vs-label">Вид:</span>
     <button class="btn btn-sm btn-primary" id="viewBtnCards" onclick="setOrdersView('cards')">🗂 Карточки</button>
     <button class="btn btn-sm btn-outline" id="viewBtnTable" onclick="setOrdersView('table')">☰ Список</button>
-    <button class="btn btn-sm btn-outline" id="viewBtnKanban" onclick="setOrdersView('kanban')">📋 Канбан</button>
   </div>
 
   <section id="tab-orders">
@@ -446,72 +426,6 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <div id="ordersTableView" class="hidden"></div>
   </section>
 
-  <!-- ВКЛАДКА КАНБАН -->
-  <section id="tab-kanban" class="hidden">
-    <div class="filter-panel" style="margin-bottom:12px;">
-      <div class="filter-row">
-        <select id="kanbanFilterManager" onchange="renderKanban()"><option value="ALL">Все менеджеры</option></select>
-        <select id="kanbanFilterDay" onchange="renderKanban()">
-          <option value="ALL">Все сроки</option>
-          <option value="today">Сегодня</option>
-          <option value="tomorrow">Завтра</option>
-          <option value="overdue">Просроченные</option>
-          <option value="1">Понедельник</option>
-          <option value="2">Вторник</option>
-          <option value="3">Среда</option>
-          <option value="4">Четверг</option>
-          <option value="5">Пятница</option>
-          <option value="6">Суббота</option>
-          <option value="0">Воскресенье</option>
-        </select>
-      </div>
-      <div class="filter-row">
-        <input type="text" id="kanbanSearch" placeholder="Поиск по номеру или клиенту..." oninput="renderKanban()" style="flex:1;" />
-      </div>
-      <div class="filter-row" style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px; justify-content: flex-end; align-items: center;">
-        <span style="font-size:12px; color:var(--muted); margin-right:8px;">Масштаб:</span>
-        <button class="btn btn-sm btn-outline" onclick="setKanbanScale('1')" id="kanbanScaleBtn-1">100%</button>
-        <button class="btn btn-sm btn-outline" onclick="setKanbanScale('0.8')" id="kanbanScaleBtn-08">80%</button>
-        <button class="btn btn-sm btn-outline" onclick="setKanbanScale('0.65')" id="kanbanScaleBtn-065">65%</button>
-        <button class="btn btn-sm btn-outline" onclick="toggleFocusMode()" title="Полноэкранный режим">⛶</button>
-      </div>
-    </div>
-
-    <div class="kanban-scroll-bar" id="kanbanScrollBar">
-      <button type="button" class="btn btn-sm btn-outline" onclick="scrollKanbanBy(-270)" title="Прокрутить влево">◀</button>
-      <input type="range" id="kanbanScrollRange" min="0" max="100" value="0" oninput="onKanbanRangeInput(this.value)" title="Горизонтальная прокрутка доски" />
-      <button type="button" class="btn btn-sm btn-outline" onclick="scrollKanbanBy(270)" title="Прокрутить вправо">▶</button>
-    </div>
-
-    <div class="kanban-board" id="kanbanBoard">
-      <!-- В РАБОТУ (in_queue) -->
-      <div class="kanban-col">
-        <div class="kanban-col-header">В работе <span id="kanban-count-in_queue" class="badge">0</span></div>
-        <div class="kanban-col-body" id="kanban-in_queue" data-status="in_queue"></div>
-      </div>
-      <!-- В ПЕЧАТИ (in_work) -->
-      <div class="kanban-col">
-        <div class="kanban-col-header">В печати <span id="kanban-count-in_work" class="badge">0</span></div>
-        <div class="kanban-col-body" id="kanban-in_work" data-status="in_work"></div>
-      </div>
-      <!-- ПОСТОБРАБОТКА (post) -->
-      <div class="kanban-col">
-        <div class="kanban-col-header">Постобработка <span id="kanban-count-post" class="badge">0</span></div>
-        <div class="kanban-col-body" id="kanban-post" data-status="post"></div>
-      </div>
-      <!-- ГОТОВ (ready) -->
-      <div class="kanban-col">
-        <div class="kanban-col-header">Готов <span id="kanban-count-ready" class="badge">0</span></div>
-        <div class="kanban-col-body" id="kanban-ready" data-status="ready"></div>
-      </div>
-      <!-- ОТДАН (issued) -->
-      <div class="kanban-col">
-        <div class="kanban-col-header">Отдан <span id="kanban-count-issued" class="badge">0</span></div>
-        <div class="kanban-col-body" id="kanban-issued" data-status="issued"></div>
-      </div>
-    </div>
-  </section>
-
   <section id="tab-stock" class="hidden">
     <div class="toolbar">
       <input type="search" id="searchStock" placeholder="Поиск материала..." oninput="renderStock()" style="flex:1;"/>
@@ -541,9 +455,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       </div>
 
       <input type="text" id="servicesSearch" placeholder="Поиск услуги..." oninput="renderServicesList()" style="margin-bottom:10px;" />
-      <div id="servicesList" style="margin-bottom:20px; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px; max-height:200px; overflow-y:auto;">
-        <div class="empty" style="padding:10px">Справочник пуст</div>
-      </div>
+      <div id="servicesList" style="margin-bottom:20px;"></div>
 
       <div style="border-top:1px dashed var(--border); margin: 16px 0;"></div>
 
@@ -743,6 +655,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <div class="form-group"><label>Цена клика (за сторону), ₽</label><input type="number" id="pcClick" step="0.01" placeholder="0" oninput="recalcPrintCalc()" /></div>
   </div>
   <div class="form-group"><label>Наценка, %</label><input type="number" id="pcMarkup" step="1" placeholder="40" oninput="recalcPrintCalc()" /></div>
+  <div style="font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.3px; margin-bottom:6px;">Результат расчёта</div>
   <div id="pcResult" class="client-info-box" style="margin-bottom:12px;"></div>
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('printCalcModal')">Отмена</button>
@@ -1027,8 +940,6 @@ let calcItems = [];
 let pendingPrintItemId = null;
 let pendingPrintOrderId = null;
 let activeOrderCardModalId = null;
-let kanbanSortables = {};
-let kanbanNavInitialized = false;
 
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
@@ -1074,41 +985,28 @@ function escapeHtml(str) {
 function getOrdersView() {
   const v = localStorage.getItem(ORDERS_VIEW_KEY);
   if (v === 'table') return 'table';
-  if (v === 'kanban') return 'kanban';
   return 'cards';
 }
 
 function setOrdersView(view) {
-  const v = (view === 'table' || view === 'kanban') ? view : 'cards';
+  const v = view === 'table' ? 'table' : 'cards';
   localStorage.setItem(ORDERS_VIEW_KEY, v);
   applyOrdersView();
-  if (v === 'kanban') { renderKanban(); } else { renderOrders(); }
+  renderOrders();
 }
 
 function applyOrdersView() {
   const view = getOrdersView();
-  const sheet = document.getElementById('tab-orders');
-  const kanbanSheet = document.getElementById('tab-kanban');
   const list = document.getElementById('ordersList');
   const tableView = document.getElementById('ordersTableView');
-
-  if (view === 'kanban') {
-    if (sheet) sheet.classList.add('hidden');
-    if (kanbanSheet) kanbanSheet.classList.remove('hidden');
-  } else {
-    if (sheet) sheet.classList.remove('hidden');
-    if (kanbanSheet) kanbanSheet.classList.add('hidden');
-  }
 
   if (list) list.classList.toggle('hidden', view !== 'cards');
   if (tableView) tableView.classList.toggle('hidden', view !== 'table');
 
   const bCards = document.getElementById('viewBtnCards');
   const bTable = document.getElementById('viewBtnTable');
-  const bKanban = document.getElementById('viewBtnKanban');
   if (bCards) bCards.className = 'btn btn-sm ' + (view === 'cards' ? 'btn-primary' : 'btn-outline');
   if (bTable) bTable.className = 'btn btn-sm ' + (view === 'table' ? 'btn-primary' : 'btn-outline');
-  if (bKanban) bKanban.className = 'btn btn-sm ' + (view === 'kanban' ? 'btn-primary' : 'btn-outline');
 
   document.body.classList.toggle('orders-wide', view === 'table');
 
@@ -1345,32 +1243,14 @@ function initOrdersListScrollEscape() {
   }, { passive: true });
 }
 
-function setKanbanScale(scale) { localStorage.setItem('crm_kanban_scale', scale); applyKanbanScale(); syncKanbanScrollUI(); }
-function applyKanbanScale() {
-  const scale = localStorage.getItem('crm_kanban_scale') || '1';
-  const board = document.getElementById('kanbanBoard');
-  if (board) board.style.zoom = scale;
-  ['1', '0.8', '0.65'].forEach(s => {
-    const idStr = s.replace('.', '');
-    [document.getElementById('kanbanScaleBtn-' + idStr), document.getElementById('fsKanbanScale-' + idStr)].forEach(btn => {
-      if (!btn) return;
-      if (s === scale) { btn.classList.remove('btn-outline'); btn.classList.add('btn-primary'); }
-      else { btn.classList.remove('btn-primary'); btn.classList.add('btn-outline'); }
-    });
-  });
-}
-
 /* ===== ПОЛНОЭКРАННЫЙ РЕЖИМ ===== */
 function isFocusView() { return document.body.classList.contains('focus-view'); }
 
 function syncFocusBar() {
   const bar = document.getElementById('focusBar');
   if (!bar) return;
-  const kanban = getOrdersView() === 'kanban';
   const ordersGroup = document.getElementById('focusScaleOrders');
-  const kanbanGroup = document.getElementById('focusScaleKanban');
-  if (ordersGroup) ordersGroup.classList.toggle('hidden', kanban);
-  if (kanbanGroup) kanbanGroup.classList.toggle('hidden', !kanban);
+  if (ordersGroup) ordersGroup.classList.remove('hidden');
 }
 
 function enterFocusView() {
@@ -1379,7 +1259,6 @@ function enterFocusView() {
   if (bar) bar.classList.remove('hidden');
   syncFocusBar();
   applyOrdersScale();
-  applyKanbanScale();
   try {
     if (document.documentElement.requestFullscreen) {
       const req = document.documentElement.requestFullscreen();
@@ -1437,7 +1316,7 @@ function applyLogoSrc() {
   if (logoEl) { logoEl.src = isDynamo ? LOGO_DYNAMO : LOGO_DEFAULT; if (isDynamo) logoEl.style.filter = 'drop-shadow(0 0 4px rgba(255,255,255,0.5))'; else logoEl.style.filter = 'none'; }
 }
 
-initTheme(); applyLogoSrc(); applyOrdersScale(); applyKanbanScale(); applyOrdersView();
+initTheme(); applyLogoSrc(); applyOrdersScale(); applyOrdersView();
 
 function maskDate(input) { let val = input.value.replace(/\D/g, ''); if (val.length > 8) val = val.slice(0, 8); let formatted = ''; if (val.length > 0) formatted += val.slice(0, 2); if (val.length > 2) formatted += '.' + val.slice(2, 4); if (val.length > 4) formatted += '.' + val.slice(4, 8); input.value = formatted; }
 function syncDatePicker(picker) { if (!picker.value) return; const parts = picker.value.split('-'); document.getElementById('ordDueDate').value = `${parts[2]}.${parts[1]}.${parts[0]}`; }
@@ -1596,7 +1475,6 @@ async function handleLoginSuccess(email) {
   await loadAllData();
   applyOrdersView();
   initDraggableRefreshBtn();
-  initKanbanScrollControls();
   initOrdersListScrollEscape();
 
   if (autoRefreshInterval) clearInterval(autoRefreshInterval);
@@ -1751,15 +1629,11 @@ async function loadAllData(silent = false) {
     document.getElementById('ordFilterManager').innerHTML = mgrOptions;
     document.getElementById('ordFilterManager').value = managers.includes(currentManagerFilter) ? currentManagerFilter : 'ALL';
     
-    document.getElementById('kanbanFilterManager').innerHTML = mgrOptions;
-
-    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList(); renderKanban();
+    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
     if (activeOrderCardModalId && document.getElementById('orderCardModal').classList.contains('open')) {
         openOrderCardModal(activeOrderCardModalId);
     }
     applyOrdersScale();
-    applyKanbanScale();
-    syncKanbanScrollUI();
     
     if (!document.getElementById('tab-analytics').classList.contains('hidden')) {
         renderAnalytics();
@@ -1771,21 +1645,17 @@ async function loadAllData(silent = false) {
 }
 
 function switchTab(tab) {
-  if (tab === 'kanban') { setOrdersView('kanban'); tab = 'orders'; }
   ['orders', 'stock', 'history', 'settings', 'analytics', 'calc'].forEach(t => {
     const sheet = document.getElementById(`tab-${t}`);
     if (sheet) sheet.classList.toggle('hidden', t !== tab);
     const nav = document.getElementById(`nav-${t}`);
     if (nav) nav.classList.toggle('active', t === tab);
   });
-  const kanbanSheet = document.getElementById('tab-kanban');
-  if (kanbanSheet) kanbanSheet.classList.add('hidden');
   const viewSwitch = document.getElementById('ordersViewSwitch');
   if (viewSwitch) viewSwitch.classList.toggle('hidden', tab !== 'orders');
 
   if (tab === 'orders') {
     applyOrdersView();
-    if (getOrdersView() === 'kanban') { renderKanban(); }
   }
   if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
@@ -2036,282 +1906,6 @@ function openOrderCardModal(orderId) {
     document.getElementById('orderCardModal').classList.add('open');
 }
 
-// --- СКРОЛЛ КАНБАНА (ДВА ПАЛЬЦА НА ТЕЛЕФОНЕ И УДОБНЫЙ СКРОЛЛ НА ПК) ---
-function initKanbanScrollControls() {
-  if (kanbanNavInitialized) return;
-  const board = document.getElementById('kanbanBoard');
-  if (!board) return;
-  kanbanNavInitialized = true;
-
-  board.addEventListener('scroll', syncKanbanScrollUI, { passive: true });
-  window.addEventListener('resize', syncKanbanScrollUI);
-
-  board.addEventListener('wheel', (e) => {
-    if (e.shiftKey && Math.abs(e.deltaY) > 0) {
-      e.preventDefault();
-      board.scrollLeft += e.deltaY;
-    } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      e.preventDefault();
-      board.scrollLeft += e.deltaX;
-    }
-  }, { passive: false });
-
-  let twoFingerPrevX = null;
-  board.addEventListener('touchstart', (e) => {
-    if (e.touches && e.touches.length === 2) {
-      twoFingerPrevX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-    } else {
-      twoFingerPrevX = null;
-    }
-  }, { passive: true });
-
-  board.addEventListener('touchmove', (e) => {
-    if (e.touches && e.touches.length === 2) {
-      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-      if (twoFingerPrevX !== null) {
-        e.preventDefault();
-        board.scrollLeft -= (midX - twoFingerPrevX);
-      }
-      twoFingerPrevX = midX;
-    } else {
-      twoFingerPrevX = null;
-    }
-  }, { passive: false });
-
-  board.addEventListener('touchend', (e) => {
-    if (!e.touches || e.touches.length < 2) {
-      twoFingerPrevX = null;
-    }
-  }, { passive: true });
-
-  syncKanbanScrollUI();
-}
-
-function syncKanbanScrollUI() {
-  const board = document.getElementById('kanbanBoard');
-  const range = document.getElementById('kanbanScrollRange');
-  if (!board || !range) return;
-  const maxScroll = Math.max(0, board.scrollWidth - board.clientWidth);
-  if (maxScroll <= 0) {
-    range.value = 0;
-    range.disabled = true;
-    return;
-  }
-  range.disabled = false;
-  range.value = Math.round((board.scrollLeft / maxScroll) * 100);
-}
-
-function onKanbanRangeInput(val) {
-  const board = document.getElementById('kanbanBoard');
-  if (!board) return;
-  const maxScroll = Math.max(0, board.scrollWidth - board.clientWidth);
-  board.scrollLeft = (Number(val) / 100) * maxScroll;
-}
-
-function scrollKanbanBy(delta) {
-  const board = document.getElementById('kanbanBoard');
-  if (!board) return;
-  board.scrollBy({ left: delta, behavior: 'smooth' });
-}
-
-// --- ЛОГИКА КАНБАН-ДОСКИ (ПОЗИЦИИ ОТДЕЛЬНО) ---
-function canDragOnKanban() {
-  if (!state.user) return false;
-  if (['admin', 'boss', 'production'].includes(state.user.role)) return true;
-  return false;
-}
-
-function renderKanban() {
-  const cols = ['in_queue', 'in_work', 'post', 'ready', 'issued'];
-  const allowDrag = canDragOnKanban();
-
-  cols.forEach(c => {
-    const colEl = document.getElementById(`kanban-${c}`);
-    if (colEl) colEl.innerHTML = '';
-  });
-
-  const filterMgr = document.getElementById('kanbanFilterManager').value;
-  const filterDay = document.getElementById('kanbanFilterDay').value;
-  const filterQuery = document.getElementById('kanbanSearch').value.toLowerCase().trim();
-
-  const today = new Date(); today.setHours(0,0,0,0);
-  const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
-
-  const kanbanEntries = [];
-
-  state.orders.forEach(o => {
-    if (filterMgr !== 'ALL' && o.manager !== filterMgr) return;
-
-    if (filterQuery) {
-        const cName = o.clients ? o.clients.name.toLowerCase() : '';
-        const matchOrder = o.number.toLowerCase().includes(filterQuery) || cName.includes(filterQuery);
-        const matchItem = (o.order_items || []).some(i => (i.item_name || '').toLowerCase().includes(filterQuery));
-        if (!matchOrder && !matchItem) return;
-    }
-
-    if (o.due_date) {
-      const dueDate = new Date(o.due_date + 'T00:00:00');
-      if (filterDay === 'today' && dueDate.getTime() !== today.getTime()) return;
-      if (filterDay === 'tomorrow' && dueDate.getTime() !== tomorrow.getTime()) return;
-      if (filterDay === 'overdue' && (dueDate < today || ['ready', 'issued'].includes(o.status))) return;
-      if (['0','1','2','3','4','5','6'].includes(filterDay) && dueDate.getDay().toString() !== filterDay) return;
-    } else if (filterDay !== 'ALL') { return; }
-
-    const items = (o.order_items || []).slice().sort((a,b) => a.seq - b.seq);
-    items.forEach(item => {
-      if (!cols.includes(item.status)) return;
-      kanbanEntries.push({ order: o, item: item });
-    });
-  });
-
-  kanbanEntries.forEach(({ order: o, item }) => {
-    const colId = `kanban-${item.status}`;
-    const container = document.getElementById(colId);
-    if (!container) return;
-
-    const clientName = o.clients ? o.clients.name : 'Без клиента';
-    const dueDateStr = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
-    const typeTag = item.item_type === 'sub' ? ' · Переразмещение' : '';
-    const deliveredTag = item.item_type === 'sub' ? (item.is_delivered ? ' · ✓ Привезли' : ' · Не привезли') : '';
-
-    const card = document.createElement('div');
-    card.className = 'kanban-card' + (allowDrag ? ' can-drag' : '');
-    card.dataset.orderId = o.id;
-    card.dataset.itemId = item.id;
-    card.innerHTML = `
-      <div class="kanban-card-title">№ ${o.number} · ${item.seq}. ${item.item_name || 'Позиция'}</div>
-      <div class="kanban-card-client">${clientName} · ${item.qty} шт${typeTag}${deliveredTag}</div>
-      <div class="kanban-card-meta">
-        <span>Сдать: ${dueDateStr}</span>
-        <span>${o.manager}</span>
-      </div>
-      ${item.comment ? `<div class="kanban-card-items">💬 ${item.comment}</div>` : ''}
-    `;
-
-    card.onclick = (e) => {
-        if (card.classList.contains('dragging')) return;
-        openOrderCardModal(o.id);
-    };
-
-    container.appendChild(card);
-  });
-
-  cols.forEach(c => {
-    const count = kanbanEntries.filter(entry => entry.item.status === c).length;
-    const badge = document.getElementById(`kanban-count-${c}`);
-    if (badge) badge.textContent = count;
-  });
-
-  cols.forEach(c => {
-    const el = document.getElementById(`kanban-${c}`);
-    if (!el) return;
-    if (kanbanSortables[c]) {
-      kanbanSortables[c].destroy();
-      delete kanbanSortables[c];
-    }
-    kanbanSortables[c] = new Sortable(el, {
-      group: 'kanban-items',
-      sort: false,
-      delay: 250,
-      delayOnTouchOnly: true,
-      touchStartThreshold: 5,
-      animation: 150,
-      ghostClass: 'dragging',
-      disabled: !allowDrag,
-      onEnd: async function (evt) {
-        const itemEl = evt.item;
-        const orderId = itemEl.dataset.orderId;
-        const itemId = itemEl.dataset.itemId;
-        const newStatus = evt.to.dataset.status;
-
-        if (evt.from !== evt.to) {
-            await handleKanbanItemDrop(orderId, itemId, newStatus);
-        } else {
-            renderKanban();
-        }
-      }
-    });
-  });
-
-  syncKanbanScrollUI();
-}
-
-function populatePrinterSelect() {
-  const sel = document.getElementById('selectPrinter');
-  const printers = state.staffList.filter(s => !!s.is_printer);
-  if (printers.length > 0) {
-    sel.innerHTML = printers.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
-    return true;
-  }
-  const prodStaff = state.staffList.filter(s => s.role === 'production');
-  if (prodStaff.length > 0) {
-    sel.innerHTML = prodStaff.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
-    return true;
-  }
-  sel.innerHTML = '';
-  alert('В системе не отмечен ни один сотрудник с подролью «Печатник». Отметьте печатника в разделе «Настройки».');
-  return false;
-}
-
-async function handleKanbanItemDrop(orderId, itemId, newStatus) {
-  if (!canDragOnKanban()) {
-    alert('У вас нет прав на перемещение позиций на канбан-доске.');
-    renderKanban();
-    return;
-  }
-
-  const order = state.orders.find(o => o.id === orderId);
-  const item = order ? (order.order_items || []).find(i => i.id === itemId) : null;
-  if (!order || !item) {
-    renderKanban();
-    return;
-  }
-
-  if (item.status === newStatus) {
-    renderKanban();
-    return;
-  }
-
-  if (newStatus === 'in_queue' && state.user.role === 'production') {
-    alert('Статус "В работу" могут ставить только менеджеры и боссы.');
-    renderKanban();
-    return;
-  }
-
-  if (newStatus === 'in_work') {
-    if (item.item_type === 'sub') {
-      alert('Ошибка: Для переразмещения нет статуса "В печати".');
-      renderKanban();
-      return;
-    }
-    const isBossOrAdmin = ['admin', 'boss'].includes(state.user.role);
-    if (!state.user.is_printer && !isBossOrAdmin) {
-      alert('У вас нет прав на перевод в печать.');
-      renderKanban();
-      return;
-    }
-    if (isBossOrAdmin || (state.user.role === 'production' && state.user.is_printer)) {
-      if (!populatePrinterSelect()) {
-        renderKanban();
-        return;
-      }
-      pendingPrintItemId = itemId;
-      pendingPrintOrderId = orderId;
-      document.getElementById('printerModal').classList.add('open');
-      return;
-    }
-  }
-
-  await executeChangeItemStatus(itemId, orderId, newStatus, null, { fromKanban: true });
-}
-
-function cancelPrintModal() {
-  pendingPrintItemId = null;
-  pendingPrintOrderId = null;
-  closeModal('printerModal');
-  renderKanban();
-}
-// --- КОНЕЦ ЛОГИКИ КАНБАН ---
 
 function renderServicesList() {
   const container = document.getElementById('servicesList');
@@ -2321,12 +1915,16 @@ function renderServicesList() {
   if (!state.services.length) { container.innerHTML = '<div class="empty" style="padding:10px">Справочник пуст</div>'; return; }
   const list = q ? state.services.filter(s => (s.name || '').toLowerCase().includes(q) || (s.unit || '').toLowerCase().includes(q)) : state.services;
   if (!list.length) { container.innerHTML = '<div class="empty" style="padding:10px">Ничего не найдено</div>'; return; }
-  container.innerHTML = list.map(s => `
-    <div class="service-item">
-      <div class="service-info"><span style="font-weight:600">${s.name}</span><span class="service-price">${s.price} ₽ / ${s.unit}</span></div>
-      <div style="display:flex; gap:4px;"><button class="btn btn-sm btn-outline" onclick="openServiceModal('${s.id}')">✏️</button><button class="btn btn-sm btn-outline" style="color:var(--danger)" onclick="deleteService('${s.id}')">✕</button></div>
-    </div>
-  `).join('');
+  const rows = list.map(s => `<tr>
+    <td><span class="ell" style="max-width:320px" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span></td>
+    <td class="num">${Number(s.price || 0).toLocaleString('ru-RU')} ₽</td>
+    <td>${escapeHtml(s.unit || '')}</td>
+    <td class="cell-actions"><button class="btn btn-sm btn-outline" onclick="openServiceModal('${s.id}')" title="Изменить">✏️</button><button class="btn btn-sm btn-outline" style="color:var(--danger)" onclick="deleteService('${s.id}')" title="Удалить">✕</button></td>
+  </tr>`).join('');
+  container.innerHTML = `<div class="orders-table-wrap"><table class="orders-table services-table">
+    <thead><tr><th>Услуга</th><th class="num">Цена</th><th>Ед.</th><th></th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
 }
 
 function renderCalc() {
@@ -2835,6 +2433,12 @@ function handlePrintClick(itemId, orderId) {
     document.getElementById('printerModal').classList.add('open');
 }
 
+function cancelPrintModal() {
+  pendingPrintItemId = null;
+  pendingPrintOrderId = null;
+  closeModal('printerModal');
+}
+
 async function confirmPrint() {
     const printerName = document.getElementById('selectPrinter').value;
     if (!printerName) return alert('Выберите печатника');
@@ -2846,7 +2450,7 @@ async function confirmPrint() {
         pendingPrintItemId = null;
         pendingPrintOrderId = null;
         if (openPrintSheetsModal(itemId, orderId, printerName)) return;
-        await executeChangeItemStatus(itemId, orderId, 'in_work', printerName, { fromKanban: true });
+        await executeChangeItemStatus(itemId, orderId, 'in_work', printerName, {});
     }
 }
 
@@ -2900,7 +2504,7 @@ async function confirmPrintSheets() {
     const itemId = p.itemId, orderId = p.orderId, printerName = p.printerName;
     pendingPrintSheets = null;
     try {
-        await executeChangeItemStatus(itemId, orderId, 'in_work', printerName, { fromKanban: true, sheets: qty });
+        await executeChangeItemStatus(itemId, orderId, 'in_work', printerName, { sheets: qty });
     } finally {
         btn.disabled = false;
         btn.textContent = 'Начать печать';
@@ -2942,12 +2546,10 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
   if (item.item_type === 'sub') {
       if (newStatus === 'in_work') {
         alert('Ошибка: Для переразмещения нет статуса "В печати".');
-        if (opts.fromKanban) renderKanban();
         return;
       }
       if (!item.is_delivered && ['post', 'ready', 'issued'].includes(newStatus)) {
         alert('Ошибка: Сначала отметьте "Привезли", чтобы сменить статус.');
-        if (opts.fromKanban) renderKanban();
         return;
       }
   }
@@ -2963,7 +2565,6 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
           if (sheetsToDeduct > 0) {
               if (Number(mat.qty) < sheetsToDeduct) {
                   alert(`Ошибка! Недостаточно материала "${mat.name}" на складе.\nВ наличии: ${mat.qty}, требуется: ${sheetsToDeduct}.\nВы можете поставить расход 0 в заказе, чтобы не списывать.`);
-                  if (opts.fromKanban) renderKanban();
                   return;
               }
               try {
@@ -2974,7 +2575,6 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
                   updateData.paper_deducted = true;
               } catch (err) {
                   alert("Ошибка списания материала: " + err.message);
-                  if (opts.fromKanban) renderKanban();
                   return;
               }
           }
@@ -2989,7 +2589,6 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
   const { error } = await db.from('order_items').update(updateData).eq('id', itemId);
   if (error) {
     alert(error.message);
-    if (opts.fromKanban) renderKanban();
     return;
   }
   await db.from('journal_logs').insert([{ log_text: `Заказ №${order.number}, позиция "${item.item_name}": ${stTranslate[item.status] || item.status} → ${stTranslate[newStatus] || newStatus} ${printerName ? '(Печатник: ' + printerName + ')' : ''}`, author_name: state.user.name }]);
@@ -3223,13 +2822,13 @@ function recalcPrintCalc() {
   const p = readPrintCalcParams();
   if (!(p.iw > 0) || !(p.ih > 0) || !(p.qty > 0)) {
     printCalcResult = null;
-    el.innerHTML = '<div style="color:var(--muted)">Укажите формат изделия (мм) и тираж</div>';
+    el.innerHTML = '<div style="color:var(--muted)">Заполните «Формат изделия» и «Тираж» сверху — здесь появится расчёт</div>';
     return;
   }
   const r = computeTier(p, p.qty);
   if (!r) {
     printCalcResult = null;
-    el.innerHTML = '<div style="color:var(--danger)">Изделие не помещается на выбранный лист</div>';
+    el.innerHTML = '<div style="color:var(--danger)">Изделие такого размера не помещается на выбранный лист — выберите лист крупнее</div>';
     return;
   }
   printCalcResult = { qty: p.qty, per: r.per, sheets: r.sheets, sheetsTotal: r.sheetsTotal, cost: r.cost, price: r.price };
