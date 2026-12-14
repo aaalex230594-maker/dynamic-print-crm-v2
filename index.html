@@ -3315,19 +3315,8 @@ async function saveOrder() {
       if(delErr) throw new Error('Ошибка удаления старых позиций: ' + delErr.message);
     }
 
-    const statusesToDeduct = ['in_work', 'post', 'ready', 'issued'];
-    for (let item of draftOrderItems) {
-        if (item.material_id && Number(item.spent_sheets) > 0 && !item.paper_deducted && statusesToDeduct.includes(item.status)) {
-            const mat = state.materials.find(m => m.id === item.material_id);
-            if (mat) {
-                const newQty = Number(mat.qty) - Number(item.spent_sheets);
-                await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
-                await db.from('stock_logs').insert([{ material_id: mat.id, material_name: mat.name, order_id: orderId, order_number: orderNum, qty: item.spent_sheets, author_name: state.user.name, unit: mat.unit || 'лист' }]);
-                item.paper_deducted = true;
-            }
-        }
-    }
-    
+    // Списание бумаги при сохранении заказа не делаем: менеджер только задаёт
+    // планируемый расход, фактическое списание происходит при печати.
     const itemsToInsert = draftOrderItems.map((item, index) => ({ 
       order_id: orderId, seq: index + 1, item_name: item.item_name.trim(), format: item.format || null, color: item.color || null, 
       material_id: item.material_id || null, material_manual: item.material_manual || null, qty: Number(item.qty) || 0, price: Number(item.price) || 0, 
