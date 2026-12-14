@@ -3448,7 +3448,7 @@ async function fetchAllRows(table) {
 async function downloadBackup() {
   const btn = document.getElementById('btnBackup');
   const statusEl = document.getElementById('backupStatus');
-  const tables = ['orders', 'order_items', 'clients', 'materials', 'services', 'staff', 'order_templates', 'journal_logs', 'stock_logs'];
+  const tables = ['orders', 'order_items', 'logs', 'clients', 'materials', 'services', 'staff', 'order_templates', 'journal_logs', 'stock_logs'];
   if (btn) { btn.disabled = true; btn.textContent = 'Собираю данные...'; }
   try {
     const backup = { app: 'Dynamic Print CRM', exported_at: new Date().toISOString(), counts: {}, tables: {} };
