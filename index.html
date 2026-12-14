@@ -2291,7 +2291,6 @@ async function deleteSelectedOrders() {
     if (!confirm(`Вы уверены, что хотите безвозвратно удалить выбранные заказы (${selectedOrders.length} шт)?`)) return;
     const btn = document.querySelector('#bulkActionsBar button.btn-danger'); btn.disabled = true; btn.textContent = 'Удаление...';
     try {
-        await db.from('order_items').delete().in('order_id', selectedOrders);
         const { error } = await db.from('orders').delete().in('id', selectedOrders);
         if (error) throw new Error(error.message);
         await db.from('journal_logs').insert([{ log_text: `Массовое удаление заказов (${selectedOrders.length} шт)`, author_name: state.user.name }]);
@@ -3416,7 +3415,6 @@ async function toggleOrderStop(orderId, currentStatus) {
 async function deleteOrder(id) {
   if (!confirm('Вы уверены, что хотите удалить этот заказ? Это действие необратимо.')) return;
   const o = state.orders.find(x => x.id === id);
-  await db.from('order_items').delete().eq('order_id', id);
   const { error } = await db.from('orders').delete().eq('id', id);
   if (error) alert('Ошибка при удалении: ' + error.message);
   else {
