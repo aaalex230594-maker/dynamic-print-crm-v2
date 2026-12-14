@@ -1376,7 +1376,7 @@ async function initTrackingMode(orderNum) {
     document.getElementById('trackOrderNum').textContent = `Заказ № ${orderNum}`;
     
     try {
-        const { data: orders, error } = await db.from('orders').select('*, clients(name)').eq('number', orderNum.toString()).limit(1);
+        const { data: orders, error } = await db.rpc('get_order_tracking', { p_number: orderNum.toString() });
         if (error) throw error;
         if (!orders || orders.length === 0) {
             document.getElementById('trackStatusText').textContent = 'Заказ не найден';
@@ -1406,7 +1406,7 @@ async function initTrackingMode(orderNum) {
         
         let dueDate = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
         let dueTime = o.due_time ? o.due_time.slice(0,5) : '';
-        document.getElementById('trackDetails').innerHTML = `<div><strong>Клиент:</strong> ${o.clients ? o.clients.name : '—'}</div><div><strong>Сдать:</strong> ${dueDate} ${dueTime}</div><div><strong>Менеджер:</strong> ${o.manager}</div>`;
+        document.getElementById('trackDetails').innerHTML = `<div><strong>Клиент:</strong> ${o.client_name ? o.client_name : '—'}</div><div><strong>Сдать:</strong> ${dueDate} ${dueTime}</div><div><strong>Менеджер:</strong> ${o.manager}</div>`;
     } catch (err) {
         document.getElementById('trackStatusText').textContent = 'Ошибка связи';
         document.getElementById('trackDetails').innerHTML = `<div style="color:var(--danger)">Не удалось загрузить данные. Попробуйте позже.</div>`;
@@ -1419,7 +1419,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (trackParam) { await initTrackingMode(trackParam); return; }
 
   try {
-    const { data: staff } = await db.from('staff').select('name, email');
+    const { data: staff } = await db.rpc('get_staff_directory');
     const sel = document.getElementById('loginUserSelect');
     if (staff && staff.length) {
       sel.innerHTML = '<option value="">-- Выберите себя --</option>' + staff.map(s => `<option value="${s.email}">${s.name}</option>`).join('');
