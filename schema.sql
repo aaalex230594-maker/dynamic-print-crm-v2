@@ -292,14 +292,14 @@ CREATE OR REPLACE FUNCTION public.current_staff_role()
 AS $function$
   select s.role
   from public.staff s
+  left join auth.users u on u.id = auth.uid()
   where s.id = auth.uid()
      or s.auth_user_id = auth.uid()
-     or (
-       s.auth_user_id is null
-       and s.email is not null
-       and lower(s.email) = lower(auth.jwt() ->> 'email')
-     )
-  order by (s.id = auth.uid()) desc, (s.auth_user_id = auth.uid()) desc
+     or (u.email is not null and s.email is not null and lower(s.email) = lower(u.email))
+  order by
+    (u.email is not null and s.email is not null and lower(s.email) = lower(u.email)) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
   limit 1;
 $function$;
 
