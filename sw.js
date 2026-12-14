@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dp-crm-v32'; // <--- при каждом обновлении меняй цифру
+const CACHE_NAME = 'dp-crm-v33'; // <--- при каждом обновлении меняй цифру
 const ASSETS = [
   './',
   './index.html',
