@@ -1,0 +1,511 @@
+-- ============================================================
+-- Dynamic Print CRM — структура базы данных Supabase
+-- Снимок структуры снят 14.12.2026.
+--
+-- Только структура, без данных. Пользователи и пароли Supabase Auth
+-- в этот файл не входят: это отдельный слой Supabase Auth.
+--
+-- Как использовать (только для восстановления в новый пустой проект):
+--   1) создать проект Supabase;
+--   2) SQL Editor -> вставить этот файл -> Run;
+--   3) залить данные из JSON-бэкапа через restore.html;
+--   4) при необходимости создать сотрудников заново в Auth.
+--
+-- Требования: схема auth (Supabase Auth) и расширение pgcrypto.
+-- На рабочей базе этот файл выполнять не нужно.
+--
+-- Примечание: функция public.log_changes() ссылается на таблицу history;
+-- такой таблицы в текущей базе нет, и триггеров, которые бы её вызывали,
+-- тоже нет. Функции сохранены как есть, чтобы схема совпадала с рабочей.
+-- ============================================================
+
+begin;
+
+-- Расширение нужно для crypt()/gen_salt() в create_employee().
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+-- ============================================================
+-- Таблицы
+-- ============================================================
+
+create table public."clients" (
+  "id" uuid default gen_random_uuid() not null,
+  "name" text not null,
+  "phone" text,
+  "email" text,
+  "note" text,
+  "created_at" timestamp with time zone default now(),
+  "legacy_id" text,
+  "manager_id" uuid
+);
+
+create table public."journal_logs" (
+  "id" uuid default gen_random_uuid() not null,
+  "created_at" timestamp with time zone default timezone('utc'::text, now()),
+  "log_text" text,
+  "author_name" text
+);
+
+create table public."logs" (
+  "id" uuid default gen_random_uuid() not null,
+  "date" timestamp with time zone default now(),
+  "staff" text,
+  "material_name" text,
+  "delta" numeric,
+  "note" text,
+  "order_id" uuid,
+  "item_id" uuid,
+  "legacy_id" text
+);
+
+create table public."materials" (
+  "id" uuid default gen_random_uuid() not null,
+  "name" text not null,
+  "qty" numeric default 0 not null,
+  "min_qty" numeric default 0 not null,
+  "category" text default 'Бумага и картон'::text not null,
+  "created_at" timestamp with time zone default now(),
+  "legacy_id" text,
+  "unit" text default 'лист'::text,
+  "grammage" text
+);
+
+create table public."order_items" (
+  "id" uuid default gen_random_uuid() not null,
+  "order_id" uuid not null,
+  "seq" integer default 1 not null,
+  "item_name" text not null,
+  "format" text,
+  "color" text,
+  "material_id" uuid,
+  "material_manual" text,
+  "qty" integer default 0 not null,
+  "price" numeric default 0 not null,
+  "sum" numeric generated always as (((qty)::numeric * price)) stored,
+  "spent_sheets" integer default 0 not null,
+  "paper_deducted" boolean default false not null,
+  "item_type" text default 'own'::text not null,
+  "status" text default 'new'::text not null,
+  "prev_status" text,
+  "comment" text,
+  "created_at" timestamp with time zone default now(),
+  "legacy_id" text,
+  "paper_qty" numeric default 0,
+  "is_delivered" boolean default false,
+  "price_override" numeric,
+  "printer_name" text,
+  "services" jsonb default '[]'::jsonb
+);
+
+create table public."order_templates" (
+  "id" uuid default gen_random_uuid() not null,
+  "name" text not null,
+  "payload" jsonb not null,
+  "created_at" timestamp with time zone default now()
+);
+
+create table public."orders" (
+  "id" uuid default gen_random_uuid() not null,
+  "number" text not null,
+  "client_id" uuid,
+  "manager" text not null,
+  "created_at" timestamp with time zone default now(),
+  "due_date" date,
+  "status" text default 'new'::text not null,
+  "is_paid" boolean default false not null,
+  "comment" text,
+  "order_type" text default 'own'::text not null,
+  "due_time" time without time zone,
+  "legacy_id" text,
+  "prev_status" text,
+  "services" jsonb default '[]'::jsonb
+);
+
+create table public."services" (
+  "id" uuid default gen_random_uuid() not null,
+  "name" text not null,
+  "price" numeric default 0,
+  "unit" text default 'шт'::text,
+  "created_at" timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create table public."staff" (
+  "id" uuid default gen_random_uuid() not null,
+  "name" text not null,
+  "role" text not null,
+  "email" text,
+  "auth_user_id" uuid,
+  "created_at" timestamp with time zone default now(),
+  "legacy_id" text,
+  "is_printer" boolean default false
+);
+
+create table public."stock_logs" (
+  "id" uuid default gen_random_uuid() not null,
+  "material_id" uuid,
+  "material_name" text,
+  "order_id" uuid,
+  "order_number" text,
+  "qty" numeric,
+  "created_at" timestamp with time zone default timezone('utc'::text, now()),
+  "author_name" text,
+  "unit" text default 'лист'::text
+);
+
+-- ============================================================
+-- Ключи, связи, проверки
+-- ============================================================
+
+alter table public."clients" add constraint "clients_legacy_id_key" UNIQUE (legacy_id);
+alter table public."clients" add constraint "clients_pkey" PRIMARY KEY (id);
+alter table public."journal_logs" add constraint "journal_logs_pkey" PRIMARY KEY (id);
+alter table public."logs" add constraint "logs_legacy_id_key" UNIQUE (legacy_id);
+alter table public."logs" add constraint "logs_pkey" PRIMARY KEY (id);
+alter table public."materials" add constraint "materials_legacy_id_key" UNIQUE (legacy_id);
+alter table public."materials" add constraint "materials_pkey" PRIMARY KEY (id);
+alter table public."order_items" add constraint "order_items_legacy_id_key" UNIQUE (legacy_id);
+alter table public."order_items" add constraint "order_items_pkey" PRIMARY KEY (id);
+alter table public."order_templates" add constraint "order_templates_pkey" PRIMARY KEY (id);
+alter table public."orders" add constraint "orders_legacy_id_key" UNIQUE (legacy_id);
+alter table public."orders" add constraint "orders_pkey" PRIMARY KEY (id);
+alter table public."services" add constraint "services_pkey" PRIMARY KEY (id);
+alter table public."staff" add constraint "staff_email_key" UNIQUE (email);
+alter table public."staff" add constraint "staff_legacy_id_key" UNIQUE (legacy_id);
+alter table public."staff" add constraint "staff_name_key" UNIQUE (name);
+alter table public."staff" add constraint "staff_pkey" PRIMARY KEY (id);
+alter table public."stock_logs" add constraint "stock_logs_pkey" PRIMARY KEY (id);
+
+alter table public."clients" add constraint "clients_manager_id_fkey" FOREIGN KEY (manager_id) REFERENCES staff(id) ON DELETE SET NULL;
+alter table public."logs" add constraint "logs_item_id_fkey" FOREIGN KEY (item_id) REFERENCES order_items(id) ON DELETE SET NULL;
+alter table public."logs" add constraint "logs_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL;
+alter table public."order_items" add constraint "order_items_material_id_fkey" FOREIGN KEY (material_id) REFERENCES materials(id) ON DELETE SET NULL;
+alter table public."order_items" add constraint "order_items_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE;
+alter table public."orders" add constraint "orders_client_id_fkey" FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE SET NULL;
+alter table public."staff" add constraint "staff_auth_user_id_fkey" FOREIGN KEY (auth_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+alter table public."stock_logs" add constraint "stock_logs_material_id_fkey" FOREIGN KEY (material_id) REFERENCES materials(id);
+alter table public."stock_logs" add constraint "stock_logs_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id);
+
+-- ============================================================
+-- Индексы, не создаваемые ограничениями
+-- ============================================================
+
+CREATE INDEX idx_logs_date ON public.logs USING btree (date DESC);
+CREATE INDEX idx_items_order ON public.order_items USING btree (order_id);
+CREATE INDEX idx_items_status ON public.order_items USING btree (status);
+CREATE INDEX idx_orders_client ON public.orders USING btree (client_id);
+CREATE INDEX idx_orders_due_date ON public.orders USING btree (due_date);
+CREATE INDEX idx_orders_manager ON public.orders USING btree (manager);
+CREATE INDEX idx_orders_status ON public.orders USING btree (status);
+CREATE INDEX idx_orders_type ON public.orders USING btree (order_type);
+
+-- ============================================================
+-- Права на таблицы
+-- ============================================================
+
+grant usage on schema public to anon, authenticated, service_role;
+
+grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."logs" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."logs" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."logs" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."materials" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."materials" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."materials" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."order_items" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."order_items" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."order_items" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."order_templates" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."order_templates" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."order_templates" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."services" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."services" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."services" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."staff" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."staff" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."staff" to "service_role";
+grant delete, insert, references, select, trigger, truncate, update on table public."stock_logs" to "anon";
+grant delete, insert, references, select, trigger, truncate, update on table public."stock_logs" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."stock_logs" to "service_role";
+
+-- ============================================================
+-- Row Level Security и политики
+-- ============================================================
+
+alter table public."clients" enable row level security;
+alter table public."journal_logs" enable row level security;
+alter table public."logs" enable row level security;
+alter table public."materials" enable row level security;
+alter table public."order_items" enable row level security;
+alter table public."order_templates" enable row level security;
+alter table public."orders" enable row level security;
+alter table public."services" enable row level security;
+alter table public."staff" enable row level security;
+alter table public."stock_logs" enable row level security;
+
+create policy "Enable read access for all users" on public."clients" as permissive for select to public using (true);
+create policy "read clients" on public."clients" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "write clients" on public."clients" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "Allow insert for authenticated" on public."journal_logs" as permissive for insert to "authenticated" with check (true);
+create policy "Allow select for authenticated" on public."journal_logs" as permissive for select to "authenticated" using (true);
+create policy "delete logs admin" on public."logs" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff
+  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
+create policy "read logs" on public."logs" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "delete materials admin" on public."materials" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff
+  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
+create policy "read materials" on public."materials" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "write materials" on public."materials" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "read order_items" on public."order_items" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "write order_items manager+" on public."order_items" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "read templates" on public."order_templates" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "write templates" on public."order_templates" as permissive for all to public using ((auth.uid() IS NOT NULL));
+create policy "Enable read access for all users" on public."orders" as permissive for select to public using (true);
+create policy "delete orders boss+" on public."orders" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff
+  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = ANY (ARRAY['admin'::text, 'boss'::text]))))));
+create policy "read orders" on public."orders" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "write orders manager+" on public."orders" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "Allow all for authenticated" on public."services" as permissive for all to public using ((auth.role() = 'authenticated'::text));
+create policy "Allow insert for auth" on public."staff" as permissive for insert to "authenticated" with check (true);
+create policy "Allow select for all" on public."staff" as permissive for select to public using (true);
+create policy "Allow update for auth" on public."staff" as permissive for update to "authenticated" using (true);
+create policy "delete staff admin" on public."staff" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff staff_1
+  WHERE ((staff_1.auth_user_id = auth.uid()) AND (staff_1.role = 'admin'::text)))));
+create policy "read staff" on public."staff" as permissive for select to public using (true);
+create policy "Allow insert for authenticated users" on public."stock_logs" as permissive for insert to "authenticated" with check (true);
+create policy "Allow select for authenticated users" on public."stock_logs" as permissive for select to "authenticated" using (true);
+
+-- ============================================================
+-- Функции
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION public.create_employee(p_email text, p_password text, p_name text, p_role text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+AS $function$
+DECLARE
+  new_user_id uuid;
+BEGIN
+  -- Проверяем, не занят ли email
+  IF EXISTS (SELECT 1 FROM auth.users WHERE email = p_email) THEN
+    RAISE EXCEPTION 'Пользователь с таким email уже существует';
+  END IF;
+
+  -- Создаем пользователя в auth.users
+  INSERT INTO auth.users (
+    instance_id, id, aud, role, email, encrypted_password, 
+    email_confirmed_at, raw_app_meta_data, raw_user_meta_data, 
+    created_at, updated_at, confirmation_token, email_change, email_change_token_new, recovery_token
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000000', gen_random_uuid(), 'authenticated', 'authenticated', p_email, 
+    crypt(p_password, gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', 
+    jsonb_build_object('name', p_name, 'role', p_role), 
+    now(), now(), '', '', '', ''
+  ) RETURNING id INTO new_user_id;
+
+  -- Создаем запись в auth.identities (критически важно для входа!)
+  INSERT INTO auth.identities (
+    id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    gen_random_uuid(), new_user_id, new_user_id::text, 'email', 
+    jsonb_build_object('sub', new_user_id::text, 'email', p_email), now(), now(), now()
+  );
+
+  -- Создаем запись в твоей таблице public.staff
+  INSERT INTO public.staff (id, email, name, role)
+  VALUES (new_user_id, p_email, p_name, p_role);
+
+  RETURN new_user_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.deduct_paper_on_print()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    -- Статус in_work (В печати), колонка spent_sheets
+    IF (NEW.status = 'in_work' AND NEW.paper_deducted = false) THEN
+        IF NEW.material_id IS NOT NULL THEN
+            UPDATE public.materials
+            SET qty = qty - NEW.spent_sheets
+            WHERE id = NEW.material_id;
+            
+            INSERT INTO public.logs (order_id, material_name, delta, note, date)
+            SELECT NEW.order_id, m.name, -NEW.spent_sheets, 'Автосписание в печать', NOW()
+            FROM public.materials m WHERE m.id = NEW.material_id;
+        END IF;
+        NEW.paper_deducted = true;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.delete_employee(p_user_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+AS $function$
+BEGIN
+  -- Удаляем из auth.users (это сотрет логин и пароль)
+  DELETE FROM auth.users WHERE id = p_user_id;
+  
+  -- На всякий случай принудительно удаляем из public.staff (если нет каскадного удаления)
+  DELETE FROM public.staff WHERE id = p_user_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.log_changes()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+AS $function$
+declare
+  v_user_id uuid;
+begin
+  v_user_id := auth.uid();
+  if (TG_OP = 'UPDATE') then
+    insert into history(table_name, record_id, action, old_data, new_data, changed_by)
+    values (TG_TABLE_NAME, NEW.id, 'UPDATE', to_jsonb(OLD), to_jsonb(NEW), v_user_id);
+    return NEW;
+  elsif (TG_OP = 'INSERT') then
+    insert into history(table_name, record_id, action, old_data, new_data, changed_by)
+    values (TG_TABLE_NAME, NEW.id, 'INSERT', null, to_jsonb(NEW), v_user_id);
+    return NEW;
+  elsif (TG_OP = 'DELETE') then
+    insert into history(table_name, record_id, action, old_data, new_data, changed_by)
+    values (TG_TABLE_NAME, OLD.id, 'DELETE', to_jsonb(OLD), null, v_user_id);
+    return OLD;
+  end if;
+  return null;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.recalc_order_status(p_order_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+AS $function$
+declare
+  v_total int;
+  v_issued int;
+  v_ready int;
+  v_stop int;
+  v_post int;
+  v_work int;
+  v_queue int;
+  v_new_status text;
+begin
+  select
+    count(*),
+    count(*) filter (where status = 'issued'),
+    count(*) filter (where status in ('ready','issued')),
+    count(*) filter (where status = 'stop'),
+    count(*) filter (where status = 'post'),
+    count(*) filter (where status = 'in_work'),
+    count(*) filter (where status in ('in_queue','in_work','post','ready','issued'))
+  into v_total, v_issued, v_ready, v_stop, v_post, v_work, v_queue
+  from order_items where order_id = p_order_id;
+
+  if v_total = 0 then v_new_status := 'new';
+  elsif v_issued = v_total then v_new_status := 'issued';
+  elsif v_ready = v_total then v_new_status := 'ready';
+  elsif v_stop > 0 then v_new_status := 'stop';
+  elsif v_post > 0 then v_new_status := 'post';
+  elsif v_work > 0 then v_new_status := 'in_work';
+  elsif v_queue > 0 then v_new_status := 'in_queue';
+  else v_new_status := 'new';
+  end if;
+
+  update orders set status = v_new_status where id = p_order_id;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.recalc_order_type(p_order_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+AS $function$
+declare
+  v_total int;
+  v_own int;
+  v_sub int;
+  v_new_type text;
+begin
+  select
+    count(*),
+    count(*) filter (where item_type = 'own'),
+    count(*) filter (where item_type = 'sub')
+  into v_total, v_own, v_sub
+  from order_items where order_id = p_order_id;
+
+  if v_total = 0 then v_new_type := 'own';
+  elsif v_own = v_total then v_new_type := 'own';
+  elsif v_sub = v_total then v_new_type := 'sub';
+  else v_new_type := 'mixed';
+  end if;
+
+  update orders set order_type = v_new_type where id = p_order_id;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.trg_recalc_order_status()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+begin
+  if (TG_OP = 'DELETE') then
+    perform recalc_order_status(OLD.order_id);
+    return OLD;
+  else
+    perform recalc_order_status(NEW.order_id);
+    return NEW;
+  end if;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.trg_recalc_order_type()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+begin
+  if (TG_OP = 'DELETE') then
+    perform recalc_order_type(OLD.order_id);
+    return OLD;
+  else
+    perform recalc_order_type(NEW.order_id);
+    return NEW;
+  end if;
+end;
+$function$;
+
+-- ============================================================
+-- Права на функции
+-- ============================================================
+
+grant execute on function public.create_employee(text,text,text,text) to public, "anon", "authenticated", "service_role";
+grant execute on function public.deduct_paper_on_print() to public, "anon", "authenticated", "service_role";
+grant execute on function public.delete_employee(uuid) to public, "anon", "authenticated", "service_role";
+grant execute on function public.log_changes() to public, "anon", "authenticated", "service_role";
+grant execute on function public.recalc_order_status(uuid) to public, "anon", "authenticated", "service_role";
+grant execute on function public.recalc_order_type(uuid) to public, "anon", "authenticated", "service_role";
+grant execute on function public.trg_recalc_order_status() to public, "anon", "authenticated", "service_role";
+grant execute on function public.trg_recalc_order_type() to public, "anon", "authenticated", "service_role";
+
+-- ============================================================
+-- Триггеры
+-- ============================================================
+
+-- В текущей базе пользовательских триггеров нет.
+
+commit;
