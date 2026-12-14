@@ -17,6 +17,11 @@
 -- Примечание: функция public.log_changes() ссылается на таблицу history;
 -- такой таблицы в текущей базе нет, и триггеров, которые бы её вызывали,
 -- тоже нет. Функции сохранены как есть, чтобы схема совпадала с рабочей.
+--
+-- Включена защита: управление сотрудниками — только admin/boss; доступ
+-- к данным для вошедших пользователей — только при наличии записи в public.staff.
+-- Анонимный доступ к таблицам отключён. Вход и трекинг заказов работают
+-- через RPC get_staff_directory() и get_order_tracking().
 -- ============================================================
 
 begin;
@@ -205,86 +210,26 @@ CREATE INDEX idx_orders_type ON public.orders USING btree (order_type);
 
 grant usage on schema public to anon, authenticated, service_role;
 
-grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."logs" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."logs" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."logs" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."materials" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."materials" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."materials" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."order_items" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."order_items" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."order_items" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."order_templates" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."order_templates" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."order_templates" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."services" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."services" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."services" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."staff" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."staff" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."staff" to "service_role";
-grant delete, insert, references, select, trigger, truncate, update on table public."stock_logs" to "anon";
 grant delete, insert, references, select, trigger, truncate, update on table public."stock_logs" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."stock_logs" to "service_role";
-
--- ============================================================
--- Row Level Security и политики
--- ============================================================
-
-alter table public."clients" enable row level security;
-alter table public."journal_logs" enable row level security;
-alter table public."logs" enable row level security;
-alter table public."materials" enable row level security;
-alter table public."order_items" enable row level security;
-alter table public."order_templates" enable row level security;
-alter table public."orders" enable row level security;
-alter table public."services" enable row level security;
-alter table public."staff" enable row level security;
-alter table public."stock_logs" enable row level security;
-
-create policy "Enable read access for all users" on public."clients" as permissive for select to public using (true);
-create policy "read clients" on public."clients" as permissive for select to public using ((auth.uid() IS NOT NULL));
-create policy "write clients" on public."clients" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
-create policy "Allow insert for authenticated" on public."journal_logs" as permissive for insert to "authenticated" with check (true);
-create policy "Allow select for authenticated" on public."journal_logs" as permissive for select to "authenticated" using (true);
-create policy "delete logs admin" on public."logs" as permissive for delete to public using ((EXISTS ( SELECT 1
-   FROM staff
-  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
-create policy "read logs" on public."logs" as permissive for select to public using ((auth.uid() IS NOT NULL));
-create policy "delete materials admin" on public."materials" as permissive for delete to public using ((EXISTS ( SELECT 1
-   FROM staff
-  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
-create policy "read materials" on public."materials" as permissive for select to public using ((auth.uid() IS NOT NULL));
-create policy "write materials" on public."materials" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
-create policy "read order_items" on public."order_items" as permissive for select to public using ((auth.uid() IS NOT NULL));
-create policy "write order_items manager+" on public."order_items" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
-create policy "read templates" on public."order_templates" as permissive for select to public using ((auth.uid() IS NOT NULL));
-create policy "write templates" on public."order_templates" as permissive for all to public using ((auth.uid() IS NOT NULL));
-create policy "Enable read access for all users" on public."orders" as permissive for select to public using (true);
-create policy "delete orders boss+" on public."orders" as permissive for delete to public using ((EXISTS ( SELECT 1
-   FROM staff
-  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = ANY (ARRAY['admin'::text, 'boss'::text]))))));
-create policy "read orders" on public."orders" as permissive for select to public using ((auth.uid() IS NOT NULL));
-create policy "write orders manager+" on public."orders" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
-create policy "Allow all for authenticated" on public."services" as permissive for all to public using ((auth.role() = 'authenticated'::text));
-create policy "Allow insert for auth" on public."staff" as permissive for insert to "authenticated" with check (true);
-create policy "Allow select for all" on public."staff" as permissive for select to public using (true);
-create policy "Allow update for auth" on public."staff" as permissive for update to "authenticated" using (true);
-create policy "delete staff admin" on public."staff" as permissive for delete to public using ((EXISTS ( SELECT 1
-   FROM staff staff_1
-  WHERE ((staff_1.auth_user_id = auth.uid()) AND (staff_1.role = 'admin'::text)))));
-create policy "read staff" on public."staff" as permissive for select to public using (true);
-create policy "Allow insert for authenticated users" on public."stock_logs" as permissive for insert to "authenticated" with check (true);
-create policy "Allow select for authenticated users" on public."stock_logs" as permissive for select to "authenticated" using (true);
 
 -- ============================================================
 -- Функции
@@ -294,41 +239,67 @@ CREATE OR REPLACE FUNCTION public.create_employee(p_email text, p_password text,
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_temp'
 AS $function$
-DECLARE
+declare
   new_user_id uuid;
-BEGIN
+begin
+  if coalesce(public.current_staff_role(), '') not in ('admin', 'boss') then
+    raise exception 'Недостаточно прав: создавать сотрудников могут только администратор и руководитель'
+      using errcode = '42501';
+  end if;
+
   -- Проверяем, не занят ли email
-  IF EXISTS (SELECT 1 FROM auth.users WHERE email = p_email) THEN
-    RAISE EXCEPTION 'Пользователь с таким email уже существует';
-  END IF;
+  if exists (select 1 from auth.users where email = p_email) then
+    raise exception 'Пользователь с таким email уже существует';
+  end if;
 
   -- Создаем пользователя в auth.users
-  INSERT INTO auth.users (
-    instance_id, id, aud, role, email, encrypted_password, 
-    email_confirmed_at, raw_app_meta_data, raw_user_meta_data, 
+  insert into auth.users (
+    instance_id, id, aud, role, email, encrypted_password,
+    email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
     created_at, updated_at, confirmation_token, email_change, email_change_token_new, recovery_token
-  ) VALUES (
-    '00000000-0000-0000-0000-000000000000', gen_random_uuid(), 'authenticated', 'authenticated', p_email, 
-    crypt(p_password, gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', 
-    jsonb_build_object('name', p_name, 'role', p_role), 
+  ) values (
+    '00000000-0000-0000-0000-000000000000', gen_random_uuid(), 'authenticated', 'authenticated', p_email,
+    crypt(p_password, gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}',
+    jsonb_build_object('name', p_name, 'role', p_role),
     now(), now(), '', '', '', ''
-  ) RETURNING id INTO new_user_id;
+  ) returning id into new_user_id;
 
-  -- Создаем запись в auth.identities (критически важно для входа!)
-  INSERT INTO auth.identities (
+  -- Создаем запись в auth.identities (нужна для входа)
+  insert into auth.identities (
     id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at
-  ) VALUES (
-    gen_random_uuid(), new_user_id, new_user_id::text, 'email', 
+  ) values (
+    gen_random_uuid(), new_user_id, new_user_id::text, 'email',
     jsonb_build_object('sub', new_user_id::text, 'email', p_email), now(), now(), now()
   );
 
-  -- Создаем запись в твоей таблице public.staff
-  INSERT INTO public.staff (id, email, name, role)
-  VALUES (new_user_id, p_email, p_name, p_role);
+  -- Создаем запись в public.staff; id совпадает с auth id,
+  -- чтобы current_staff_role() находил сотрудника по auth.uid().
+  insert into public.staff (id, email, name, role)
+  values (new_user_id, p_email, p_name, p_role);
 
-  RETURN new_user_id;
-END;
+  return new_user_id;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.current_staff_role()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select s.role
+  from public.staff s
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (
+       s.auth_user_id is null
+       and s.email is not null
+       and lower(s.email) = lower(auth.jwt() ->> 'email')
+     )
+  order by (s.id = auth.uid()) desc, (s.auth_user_id = auth.uid()) desc
+  limit 1;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.deduct_paper_on_print()
@@ -357,14 +328,62 @@ CREATE OR REPLACE FUNCTION public.delete_employee(p_user_id uuid)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
-BEGIN
-  -- Удаляем из auth.users (это сотрет логин и пароль)
-  DELETE FROM auth.users WHERE id = p_user_id;
-  
-  -- На всякий случай принудительно удаляем из public.staff (если нет каскадного удаления)
-  DELETE FROM public.staff WHERE id = p_user_id;
-END;
+declare
+  v_auth_id uuid;
+  v_email text;
+begin
+  if coalesce(public.current_staff_role(), '') not in ('admin', 'boss') then
+    raise exception 'Недостаточно прав: удалять сотрудников могут только администратор и руководитель'
+      using errcode = '42501';
+  end if;
+
+  select s.auth_user_id, s.email into v_auth_id, v_email
+  from public.staff s
+  where s.id = p_user_id;
+
+  if not found then
+    raise exception 'Сотрудник не найден';
+  end if;
+
+  if v_auth_id is null then
+    select u.id into v_auth_id
+    from auth.users u
+    where lower(u.email) = lower(v_email)
+    limit 1;
+  end if;
+
+  if v_auth_id is not null then
+    delete from auth.users where id = v_auth_id;
+  end if;
+
+  delete from public.staff where id = p_user_id;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.get_order_tracking(p_number text)
+ RETURNS TABLE(status text, due_date date, due_time time without time zone, manager text, client_name text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select o.status, o.due_date, o.due_time, o.manager, c.name
+  from public.orders o
+  left join public.clients c on c.id = o.client_id
+  where o.number = p_number
+  limit 1;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.get_staff_directory()
+ RETURNS TABLE(name text, email text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select s.name, s.email
+  from public.staff s
+  order by s.name;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.log_changes()
@@ -493,14 +512,74 @@ $function$;
 -- Права на функции
 -- ============================================================
 
-grant execute on function public.create_employee(text,text,text,text) to public, "anon", "authenticated", "service_role";
+grant execute on function public.create_employee(text,text,text,text) to public, "authenticated", "service_role";
+grant execute on function public.current_staff_role() to public, "authenticated", "service_role";
 grant execute on function public.deduct_paper_on_print() to public, "anon", "authenticated", "service_role";
-grant execute on function public.delete_employee(uuid) to public, "anon", "authenticated", "service_role";
+grant execute on function public.delete_employee(uuid) to public, "authenticated", "service_role";
+grant execute on function public.get_order_tracking(text) to "anon", "authenticated", "service_role";
+grant execute on function public.get_staff_directory() to "anon", "authenticated", "service_role";
 grant execute on function public.log_changes() to public, "anon", "authenticated", "service_role";
 grant execute on function public.recalc_order_status(uuid) to public, "anon", "authenticated", "service_role";
 grant execute on function public.recalc_order_type(uuid) to public, "anon", "authenticated", "service_role";
 grant execute on function public.trg_recalc_order_status() to public, "anon", "authenticated", "service_role";
 grant execute on function public.trg_recalc_order_type() to public, "anon", "authenticated", "service_role";
+
+-- ============================================================
+-- Row Level Security и политики
+-- ============================================================
+
+alter table public."clients" enable row level security;
+alter table public."journal_logs" enable row level security;
+alter table public."logs" enable row level security;
+alter table public."materials" enable row level security;
+alter table public."order_items" enable row level security;
+alter table public."order_templates" enable row level security;
+alter table public."orders" enable row level security;
+alter table public."services" enable row level security;
+alter table public."staff" enable row level security;
+alter table public."stock_logs" enable row level security;
+
+create policy "read clients" on public."clients" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "staff only" on public."clients" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "write clients" on public."clients" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "Allow insert for authenticated" on public."journal_logs" as permissive for insert to "authenticated" with check (true);
+create policy "Allow select for authenticated" on public."journal_logs" as permissive for select to "authenticated" using (true);
+create policy "staff only" on public."journal_logs" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "delete logs admin" on public."logs" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff
+  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
+create policy "read logs" on public."logs" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "staff only" on public."logs" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "delete materials admin" on public."materials" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff
+  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
+create policy "read materials" on public."materials" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "staff only" on public."materials" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "write materials" on public."materials" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "read order_items" on public."order_items" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "staff only" on public."order_items" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "write order_items manager+" on public."order_items" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "read templates" on public."order_templates" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "staff only" on public."order_templates" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "write templates" on public."order_templates" as permissive for all to public using ((auth.uid() IS NOT NULL));
+create policy "delete orders boss+" on public."orders" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff
+  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = ANY (ARRAY['admin'::text, 'boss'::text]))))));
+create policy "read orders" on public."orders" as permissive for select to public using ((auth.uid() IS NOT NULL));
+create policy "staff only" on public."orders" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "write orders manager+" on public."orders" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "Allow all for authenticated" on public."services" as permissive for all to public using ((auth.role() = 'authenticated'::text));
+create policy "staff only" on public."services" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "delete staff admin" on public."staff" as permissive for delete to public using ((EXISTS ( SELECT 1
+   FROM staff staff_1
+  WHERE ((staff_1.auth_user_id = auth.uid()) AND (staff_1.role = 'admin'::text)))));
+create policy "staff insert bosses" on public."staff" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
+create policy "staff only" on public."staff" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "staff select authenticated" on public."staff" as permissive for select to "authenticated" using ((current_staff_role() IS NOT NULL));
+create policy "staff update bosses" on public."staff" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
+create policy "Allow insert for authenticated users" on public."stock_logs" as permissive for insert to "authenticated" with check (true);
+create policy "Allow select for authenticated users" on public."stock_logs" as permissive for select to "authenticated" using (true);
+create policy "staff only" on public."stock_logs" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
 
 -- ============================================================
 -- Триггеры
