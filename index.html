@@ -2482,6 +2482,23 @@ function renderAnalytics() {
   });
 }
 
+function populatePrinterSelect() {
+  const sel = document.getElementById('selectPrinter');
+  const printers = state.staffList.filter(s => !!s.is_printer);
+  if (printers.length > 0) {
+    sel.innerHTML = printers.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    return true;
+  }
+  const prodStaff = state.staffList.filter(s => s.role === 'production');
+  if (prodStaff.length > 0) {
+    sel.innerHTML = prodStaff.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    return true;
+  }
+  sel.innerHTML = '';
+  alert('В системе не отмечен ни один сотрудник с подролью «Печатник». Отметьте печатника в разделе «Настройки».');
+  return false;
+}
+
 function handlePrintClick(itemId, orderId) {
     const isBossOrAdmin = ['admin', 'boss'].includes(state.user.role);
     if (!state.user.is_printer && !isBossOrAdmin) return alert('У вас нет прав на печать тиража.');
