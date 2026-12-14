@@ -14,14 +14,15 @@
 -- Требования: схема auth (Supabase Auth) и расширение pgcrypto.
 -- На рабочей базе этот файл выполнять не нужно.
 --
--- Примечание: функция public.log_changes() ссылается на таблицу history;
--- такой таблицы в текущей базе нет, и триггеров, которые бы её вызывали,
--- тоже нет. Функции сохранены как есть, чтобы схема совпадала с рабочей.
+-- Примечание: функция public.log_changes() не используется: она ссылается
+-- на отсутствующую таблицу history, и триггеров, вызывающих её, нет.
+-- Функции сохранены как есть, чтобы схема совпадала с рабочей.
 --
 -- Включена защита: управление сотрудниками — только admin/boss; доступ
--- к данным для вошедших пользователей — только при наличии записи в public.staff.
--- Анонимный доступ к таблицам отключён. Вход и трекинг заказов работают
--- через RPC get_staff_directory() и get_order_tracking().
+-- к данным для вошедших — только при наличии записи в public.staff.
+-- Анонимный доступ к таблицам отключён; вход и трекинг — через RPC.
+-- Роли: production — статусы/печать/склад; manager+ — заказы, клиенты,
+-- услуги и шаблоны; журнал заказов читают только admin/boss.
 -- ============================================================
 
 begin;
@@ -189,7 +190,7 @@ alter table public."order_items" add constraint "order_items_order_id_fkey" FORE
 alter table public."orders" add constraint "orders_client_id_fkey" FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE SET NULL;
 alter table public."staff" add constraint "staff_auth_user_id_fkey" FOREIGN KEY (auth_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 alter table public."stock_logs" add constraint "stock_logs_material_id_fkey" FOREIGN KEY (material_id) REFERENCES materials(id);
-alter table public."stock_logs" add constraint "stock_logs_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id);
+alter table public."stock_logs" add constraint "stock_logs_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL;
 
 -- ============================================================
 -- Индексы, не создаваемые ограничениями
@@ -386,6 +387,65 @@ AS $function$
   order by s.name;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.guard_production_order_item_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  if public.current_staff_role() = 'production' then
+    if new.id is distinct from old.id
+       or new.order_id is distinct from old.order_id
+       or new.seq is distinct from old.seq
+       or new.item_name is distinct from old.item_name
+       or new.format is distinct from old.format
+       or new.color is distinct from old.color
+       or new.material_id is distinct from old.material_id
+       or new.material_manual is distinct from old.material_manual
+       or new.qty is distinct from old.qty
+       or new.price is distinct from old.price
+       or new.item_type is distinct from old.item_type
+       or new.comment is distinct from old.comment
+       or new.created_at is distinct from old.created_at
+       or new.legacy_id is distinct from old.legacy_id
+       or new.paper_qty is distinct from old.paper_qty
+       or new.price_override is distinct from old.price_override
+       or new.services is distinct from old.services then
+      raise exception 'Сотрудник производства не может менять реквизиты позиции (название, тираж, цену, материалы и т.п.)'
+        using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.guard_production_order_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  if public.current_staff_role() = 'production' then
+    if new.id is distinct from old.id
+       or new.number is distinct from old.number
+       or new.client_id is distinct from old.client_id
+       or new.manager is distinct from old.manager
+       or new.created_at is distinct from old.created_at
+       or new.due_date is distinct from old.due_date
+       or new.is_paid is distinct from old.is_paid
+       or new.comment is distinct from old.comment
+       or new.order_type is distinct from old.order_type
+       or new.due_time is distinct from old.due_time
+       or new.legacy_id is distinct from old.legacy_id
+       or new.services is distinct from old.services then
+      raise exception 'Сотрудник производства может менять только статус заказа'
+        using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.log_changes()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -516,8 +576,10 @@ grant execute on function public.create_employee(text,text,text,text) to public,
 grant execute on function public.current_staff_role() to public, "authenticated", "service_role";
 grant execute on function public.deduct_paper_on_print() to public, "anon", "authenticated", "service_role";
 grant execute on function public.delete_employee(uuid) to public, "authenticated", "service_role";
-grant execute on function public.get_order_tracking(text) to "anon", "authenticated", "service_role";
-grant execute on function public.get_staff_directory() to "anon", "authenticated", "service_role";
+grant execute on function public.get_order_tracking(text) to public, "anon", "authenticated", "service_role";
+grant execute on function public.get_staff_directory() to public, "anon", "authenticated", "service_role";
+grant execute on function public.guard_production_order_item_update() to public;
+grant execute on function public.guard_production_order_update() to public;
 grant execute on function public.log_changes() to public, "anon", "authenticated", "service_role";
 grant execute on function public.recalc_order_status(uuid) to public, "anon", "authenticated", "service_role";
 grant execute on function public.recalc_order_type(uuid) to public, "anon", "authenticated", "service_role";
@@ -539,36 +601,43 @@ alter table public."services" enable row level security;
 alter table public."staff" enable row level security;
 alter table public."stock_logs" enable row level security;
 
+create policy "clients delete bosses" on public."clients" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
+create policy "clients insert manager+" on public."clients" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "clients update manager+" on public."clients" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
 create policy "read clients" on public."clients" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."clients" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
-create policy "write clients" on public."clients" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
 create policy "Allow insert for authenticated" on public."journal_logs" as permissive for insert to "authenticated" with check (true);
-create policy "Allow select for authenticated" on public."journal_logs" as permissive for select to "authenticated" using (true);
+create policy "journal_logs select bosses" on public."journal_logs" as permissive for select to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
 create policy "staff only" on public."journal_logs" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
 create policy "delete logs admin" on public."logs" as permissive for delete to public using ((EXISTS ( SELECT 1
    FROM staff
   WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
 create policy "read logs" on public."logs" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."logs" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
-create policy "delete materials admin" on public."materials" as permissive for delete to public using ((EXISTS ( SELECT 1
-   FROM staff
-  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = 'admin'::text)))));
+create policy "materials delete bosses" on public."materials" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
+create policy "materials insert staff" on public."materials" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
+create policy "materials update staff" on public."materials" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
 create policy "read materials" on public."materials" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."materials" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
-create policy "write materials" on public."materials" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
+create policy "order_items delete manager+" on public."order_items" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "order_items insert manager+" on public."order_items" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "order_items update staff" on public."order_items" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
 create policy "read order_items" on public."order_items" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."order_items" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
-create policy "write order_items manager+" on public."order_items" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
-create policy "read templates" on public."order_templates" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."order_templates" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
-create policy "write templates" on public."order_templates" as permissive for all to public using ((auth.uid() IS NOT NULL));
-create policy "delete orders boss+" on public."orders" as permissive for delete to public using ((EXISTS ( SELECT 1
-   FROM staff
-  WHERE ((staff.auth_user_id = auth.uid()) AND (staff.role = ANY (ARRAY['admin'::text, 'boss'::text]))))));
+create policy "templates delete manager+" on public."order_templates" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "templates insert manager+" on public."order_templates" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "templates select staff" on public."order_templates" as permissive for select to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
+create policy "templates update manager+" on public."order_templates" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "orders delete manager+" on public."orders" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "orders insert manager+" on public."orders" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "orders update staff" on public."orders" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
 create policy "read orders" on public."orders" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."orders" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
-create policy "write orders manager+" on public."orders" as permissive for all to public using ((auth.uid() IS NOT NULL)) with check ((auth.uid() IS NOT NULL));
-create policy "Allow all for authenticated" on public."services" as permissive for all to public using ((auth.role() = 'authenticated'::text));
+create policy "services delete manager+" on public."services" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "services insert manager+" on public."services" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
+create policy "services select staff" on public."services" as permissive for select to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
+create policy "services update manager+" on public."services" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
 create policy "staff only" on public."services" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
 create policy "delete staff admin" on public."staff" as permissive for delete to public using ((EXISTS ( SELECT 1
    FROM staff staff_1
@@ -585,6 +654,7 @@ create policy "staff only" on public."stock_logs" as restrictive for all to "aut
 -- Триггеры
 -- ============================================================
 
--- В текущей базе пользовательских триггеров нет.
+CREATE TRIGGER trg_guard_production_order_item_update BEFORE UPDATE ON public.order_items FOR EACH ROW EXECUTE FUNCTION guard_production_order_item_update();
+CREATE TRIGGER trg_guard_production_order_update BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION guard_production_order_update();
 
 commit;
