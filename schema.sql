@@ -46,6 +46,17 @@ create table public."clients" (
   "manager_id" uuid
 );
 
+create table public."counter_readings" (
+  "id" uuid default gen_random_uuid() not null,
+  "read_at" date default CURRENT_DATE not null,
+  "total" numeric not null,
+  "color" numeric default 0 not null,
+  "bw" numeric default 0 not null,
+  "note" text,
+  "author_name" text not null,
+  "created_at" timestamp with time zone default now() not null
+);
+
 create table public."journal_logs" (
   "id" uuid default gen_random_uuid() not null,
   "created_at" timestamp with time zone default timezone('utc'::text, now()),
@@ -165,6 +176,8 @@ create table public."stock_logs" (
 
 alter table public."clients" add constraint "clients_legacy_id_key" UNIQUE (legacy_id);
 alter table public."clients" add constraint "clients_pkey" PRIMARY KEY (id);
+alter table public."counter_readings" add constraint "counter_readings_nonnegative" CHECK (((total >= (0)::numeric) AND (color >= (0)::numeric) AND (bw >= (0)::numeric)));
+alter table public."counter_readings" add constraint "counter_readings_pkey" PRIMARY KEY (id);
 alter table public."journal_logs" add constraint "journal_logs_pkey" PRIMARY KEY (id);
 alter table public."logs" add constraint "logs_legacy_id_key" UNIQUE (legacy_id);
 alter table public."logs" add constraint "logs_pkey" PRIMARY KEY (id);
@@ -197,6 +210,7 @@ alter table public."stock_logs" add constraint "stock_logs_order_id_fkey" FOREIG
 -- ============================================================
 
 CREATE INDEX idx_logs_date ON public.logs USING btree (date DESC);
+CREATE INDEX idx_counter_readings_read_at ON public.counter_readings USING btree (read_at, created_at);
 CREATE INDEX idx_items_order ON public.order_items USING btree (order_id);
 CREATE INDEX idx_items_status ON public.order_items USING btree (status);
 CREATE INDEX idx_orders_client ON public.orders USING btree (client_id);
@@ -213,6 +227,9 @@ grant usage on schema public to anon, authenticated, service_role;
 
 grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."clients" to "service_role";
+revoke all privileges on table public."counter_readings" from anon, public, authenticated;
+grant delete, insert, select on table public."counter_readings" to "authenticated";
+grant delete, insert, references, select, trigger, truncate, update on table public."counter_readings" to "service_role";
 grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."journal_logs" to "service_role";
 grant delete, insert, references, select, trigger, truncate, update on table public."logs" to "authenticated";
@@ -591,6 +608,7 @@ grant execute on function public.trg_recalc_order_type() to public, "anon", "aut
 -- ============================================================
 
 alter table public."clients" enable row level security;
+alter table public."counter_readings" enable row level security;
 alter table public."journal_logs" enable row level security;
 alter table public."logs" enable row level security;
 alter table public."materials" enable row level security;
@@ -606,6 +624,10 @@ create policy "clients insert manager+" on public."clients" as permissive for in
 create policy "clients update manager+" on public."clients" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
 create policy "read clients" on public."clients" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."clients" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "counter_readings delete bosses" on public."counter_readings" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
+create policy "counter_readings insert staff" on public."counter_readings" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
+create policy "counter_readings select staff" on public."counter_readings" as permissive for select to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
+create policy "staff only" on public."counter_readings" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
 create policy "Allow insert for authenticated" on public."journal_logs" as permissive for insert to "authenticated" with check (true);
 create policy "journal_logs select bosses" on public."journal_logs" as permissive for select to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
 create policy "staff only" on public."journal_logs" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
