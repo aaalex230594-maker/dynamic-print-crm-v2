@@ -104,7 +104,7 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:40}
 .modal-backdrop.open{display:flex}
 /* окно фиксации брака должно открываться поверх карточки заказа */
-#defectModal,#printSheetsModal,#materialPickerModal,#printCalcModal,#orderHistoryModal{z-index:60}
+#defectModal,#printSheetsModal,#materialPickerModal,#printCalcModal,#sheetCalcModal,#counterModal,#orderHistoryModal{z-index:60}
 .modal{background:var(--card);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px;max-height:90vh;overflow-y:auto}
 #orderCardModal .modal{max-width:860px}
 @media (min-width: 640px) { .modal { border-radius: 20px; margin-bottom: 5vh; } .modal-backdrop { align-items: center; } }
@@ -503,6 +503,9 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       <div class="filter-row" id="rowExcelAnalytics">
         <button class="btn btn-success" style="flex:1" onclick="downloadAnalyticsExcel()">📥 Выгрузить в Excel</button>
       </div>
+      <div class="filter-row hidden" id="rowCounterAdd">
+        <button class="btn btn-primary" style="flex:1" onclick="openCounterModal()">🖨️ Внести показания</button>
+      </div>
     </div>
     
     <div id="analyticsContent"></div>
@@ -642,7 +645,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
         <option value="297x420">297×420 (A3)</option>
       </select>
     </div>
-    <div class="form-group"><label>Вылет/зазор, мм</label><input type="number" id="pcGap" step="0.5" placeholder="2" oninput="recalcPrintCalc()" /></div>
+    <div class="form-group"><label>Вылет/зазор с каждой стороны, мм</label><input type="number" id="pcGap" step="0.5" placeholder="2" oninput="recalcPrintCalc()" /></div>
   </div>
   <div class="form-group">
     <label>Изделий на листе (оставьте пустым — посчитаем по габариту)</label>
@@ -671,12 +674,66 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   </div>
 </div></div>
 
+<!-- Расчёт листов для производства -->
+<div class="modal-backdrop" id="sheetCalcModal"><div class="modal" style="max-width: 560px;">
+  <h3 style="margin-top:0">📐 Расчёт листов на тираж</h3>
+  <div class="row-2">
+    <div class="form-group"><label>Формат изделия, мм (Ш × В)</label>
+      <div style="display:flex; gap:6px;">
+        <input type="number" id="shItemW" placeholder="90" oninput="recalcSheetCalc()" />
+        <input type="number" id="shItemH" placeholder="50" oninput="recalcSheetCalc()" />
+      </div>
+    </div>
+    <div class="form-group"><label>Тираж, шт</label><input type="number" id="shQty" placeholder="1000" oninput="recalcSheetCalc()" /></div>
+  </div>
+  <div class="row-2">
+    <div class="form-group"><label>Лист</label>
+      <select id="shSheet" onchange="recalcSheetCalc()">
+        <option value="320x450">320×450 (SRA3)</option>
+        <option value="330x488">330×488</option>
+        <option value="328x486">328×486</option>
+        <option value="330x480">330×480</option>
+        <option value="310x470">310×470</option>
+        <option value="297x420">297×420 (A3)</option>
+      </select>
+    </div>
+    <div class="form-group"><label>Вылет/зазор с каждой стороны, мм</label><input type="number" id="shGap" step="0.5" placeholder="2" oninput="recalcSheetCalc()" /></div>
+  </div>
+  <div class="form-group">
+    <label>Изделий на листе (оставьте пустым — посчитаем по габариту)</label>
+    <input type="number" id="shPerSheet" placeholder="авто" oninput="recalcSheetCalc()" />
+  </div>
+  <div class="form-group"><label>Приладка, листов</label><input type="number" id="shSetup" placeholder="3" oninput="recalcSheetCalc()" /></div>
+  <div style="font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.3px; margin-bottom:6px;">Результат расчёта</div>
+  <div id="shResult" class="client-info-box" style="margin-bottom:12px;"></div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('sheetCalcModal')">Закрыть</button>
+  </div>
+</div></div>
+
 <!-- История заказа -->
 <div class="modal-backdrop" id="orderHistoryModal"><div class="modal" style="max-width: 560px;">
   <h3 id="orderHistoryTitle" style="margin-top:0">История заказа</h3>
   <div id="orderHistoryBody" class="client-info-box"></div>
   <div class="toolbar" style="margin-bottom:0; margin-top:12px;">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('orderHistoryModal')">Закрыть</button>
+  </div>
+</div></div>
+
+<!-- Показания счётчиков машины -->
+<div class="modal-backdrop" id="counterModal"><div class="modal" style="max-width: 460px;">
+  <h3 style="margin-top:0">🖨️ Показания счётчиков машины</h3>
+  <div id="cntPrevInfo" class="hint" style="margin-bottom:10px;"></div>
+  <div class="form-group"><label>Дата показаний</label><input type="date" id="cntDate" /></div>
+  <div class="form-group"><label>Общий счётчик (листопрогоны)</label><input type="number" id="cntTotal" min="0" step="1" inputmode="numeric" placeholder="Например, 124560" /></div>
+  <div class="row-2">
+    <div class="form-group"><label>Цветные листопрогоны</label><input type="number" id="cntColor" min="0" step="1" inputmode="numeric" placeholder="0" /></div>
+    <div class="form-group"><label>Ч/Б листопрогоны</label><input type="number" id="cntBw" min="0" step="1" inputmode="numeric" placeholder="0" /></div>
+  </div>
+  <div class="form-group"><label>Комментарий</label><input type="text" id="cntNote" placeholder="Например: заменил тонер" /></div>
+  <div class="toolbar" style="margin-bottom:0">
+    <button class="btn btn-outline" style="flex:1" onclick="closeModal('counterModal')">Отмена</button>
+    <button class="btn btn-primary" style="flex:1" id="cntSaveBtn" onclick="saveCounterReading()">Сохранить</button>
   </div>
 </div></div>
 
@@ -947,7 +1004,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
 const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
-let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [] };
+let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [], counterReadings: [] };
 let expandedOrders = new Set();
 let orderRowClickTimer = null;
 let draftOrderItems = [];
@@ -961,6 +1018,7 @@ let activeOrderCardModalId = null;
 let chartManagersInstance = null;
 let chartStatusesInstance = null;
 let chartProductsInstance = null;
+let chartServicesInstance = null;
 let logoClickCount = 0;
 let logoTimer = null;
 let autoRefreshInterval = null;
@@ -1482,6 +1540,8 @@ async function handleLoginSuccess(email) {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('hidden', !isBoss);
   });
+  const rowCounterAdd = document.getElementById('rowCounterAdd');
+  if (rowCounterAdd) rowCounterAdd.classList.toggle('hidden', !['admin', 'boss', 'manager', 'production'].includes(state.user.role));
   document.getElementById('btn-journal-orders').classList.toggle('hidden', !isBoss);
   
   if (!isBoss) { switchJournalTab('stock'); }
@@ -1639,6 +1699,15 @@ async function loadAllData(silent = false) {
     state.services = resServices.data || [];
     state.defectLogs = resDefects.data || [];
 
+    try {
+      const resCounters = await db.from('counter_readings').select('*').order('read_at', { ascending: true }).order('created_at', { ascending: true });
+      if (resCounters.error) throw resCounters.error;
+      state.counterReadings = resCounters.data || [];
+    } catch (counterErr) {
+      state.counterReadings = [];
+      console.warn('counter_readings:', counterErr && counterErr.message ? counterErr.message : counterErr);
+    }
+
     document.getElementById('headerSummary').textContent = `Заказов: ${state.orders.length} · Склад: ${state.materials.length}`;
     
     const managers = [...new Set(state.orders.map(o => o.manager))];
@@ -1674,7 +1743,7 @@ function switchTab(tab) {
   if (tab === 'orders') {
     applyOrdersView();
   }
-  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); }, 100); }
+  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); if(chartServicesInstance) chartServicesInstance.resize(); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
   if (tab === 'history') {
     const isBoss = ['admin', 'boss'].includes(state.user.role);
@@ -1828,6 +1897,10 @@ function buildOrderCardHtml(o, options = {}) {
           }
           if (item.status === 'issued' && (isManager || isBoss)) { itemActions += `<button class="btn btn-warning btn-sm" onclick="changeItemStatus('${item.id}', '${o.id}', 'ready')">Вернуть</button>`; }
           if (item.status !== 'issued') { itemActions += `<button class="btn btn-danger btn-sm" onclick="toggleItemStop('${item.id}', '${o.id}')">Стоп</button>`; }
+      }
+
+      if (isProd) {
+          itemActions += `<button class="btn btn-outline btn-sm" onclick="openSheetCalc('${o.id}', '${item.id}')">📐 Листы</button>`;
       }
 
       if ((isProd || isBoss) && matObj) {
@@ -2299,6 +2372,11 @@ async function deleteSelectedOrders() {
     finally { btn.disabled = false; btn.textContent = 'Удалить выбранные'; }
 }
 
+function fmtDateRu(dateStr) {
+  if (!dateStr) return '—';
+  return new Date(dateStr + 'T00:00:00').toLocaleDateString('ru-RU');
+}
+
 function renderAnalytics() {
   const dateFromRaw = document.getElementById('anaDateFrom').value.trim();
   const dateToRaw = document.getElementById('anaDateTo').value.trim();
@@ -2314,6 +2392,7 @@ function renderAnalytics() {
   const managerStats = {}; 
   const statusCounts = { new:0, in_queue:0, in_work:0, post:0, ready:0, issued:0, stop:0 };
   const productStats = {};
+  const serviceStats = {};
 
   filteredOrders.forEach(o => {
     const items = o.order_items || []; 
@@ -2342,8 +2421,8 @@ function renderAnalytics() {
     (o.order_items || []).forEach(it => {
         (it.services || []).forEach(s => {
             const sname = s.name || 'Услуга';
-            if (!productStats[sname]) productStats[sname] = 0;
-            productStats[sname] += getServiceSum(s);
+            if (!serviceStats[sname]) serviceStats[sname] = 0;
+            serviceStats[sname] += getServiceSum(s);
         });
     });
   });
@@ -2372,6 +2451,31 @@ function renderAnalytics() {
   const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
   const allSortedProducts = Object.entries(productStats).sort((a, b) => b[1] - a[1]);
   const sortedProducts = allSortedProducts.slice(0, 7);
+  const allSortedServices = Object.entries(serviceStats).sort((a, b) => b[1] - a[1]);
+  const sortedServices = allSortedServices.slice(0, 7);
+
+  const counterReadings = [...(state.counterReadings || [])].sort((a, b) => {
+    const da = String(a.read_at || ''); const db = String(b.read_at || '');
+    if (da !== db) return da < db ? -1 : 1;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+  const counterLatest = counterReadings[counterReadings.length - 1] || null;
+  const counterIntervals = [];
+  for (let i = 1; i < counterReadings.length; i++) {
+    const prev = counterReadings[i - 1], cur = counterReadings[i];
+    counterIntervals.push({
+      from: prev.read_at, to: cur.read_at,
+      total: Number(cur.total || 0) - Number(prev.total || 0),
+      color: Number(cur.color || 0) - Number(prev.color || 0),
+      bw: Number(cur.bw || 0) - Number(prev.bw || 0)
+    });
+  }
+  const counterIntervalsDesc = [...counterIntervals].reverse();
+  const lastCounterInterval = counterIntervals[counterIntervals.length - 1] || null;
+  const canAddCounter = ['admin', 'boss', 'manager', 'production'].includes(state.user.role);
+  const canDeleteCounter = ['admin', 'boss'].includes(state.user.role);
+  const fmtCounter = (v) => Number(v || 0).toLocaleString('ru-RU');
+  const fmtCounterDelta = (v) => (Number(v) > 0 ? '+' : '') + Number(v || 0).toLocaleString('ru-RU');
 
   document.getElementById('analyticsContent').innerHTML = `
     <div class="row-2" style="margin-bottom:12px;">
@@ -2416,6 +2520,11 @@ function renderAnalytics() {
         <div style="flex:1; position:relative; min-height:250px;"><canvas id="topProductsChart"></canvas></div>
       </div>
 
+      <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;">
+        <h3 style="margin-top:0; font-size:16px;">Топ 7 услуг (по выручке)</h3>
+        <div style="flex:1; position:relative; min-height:250px;"><canvas id="topServicesChart"></canvas></div>
+      </div>
+
       <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;"><h3 style="margin-top:0; font-size:16px;">Статусы заказов</h3><div style="flex:1; position:relative; min-height:250px;"><canvas id="statusChart"></canvas></div></div>
     </div>
     <div class="card">
@@ -2427,10 +2536,79 @@ function renderAnalytics() {
     </div>
 
     <div class="card" style="margin-top:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <h3 style="margin:0;">🖨️ Счётчики машины <span style="font-size:12px; color:var(--muted); font-weight:400;">— за всё время</span></h3>
+        ${canAddCounter ? '<button class="btn btn-primary btn-sm" onclick="openCounterModal()">＋ Внести показания</button>' : ''}
+      </div>
+      ${counterReadings.length ? `
+        <div class="client-info-box" style="margin-bottom:12px;">
+          <div><b>Последние показания${counterLatest.read_at ? ' от ' + fmtDateRu(counterLatest.read_at) : ''}:</b> общий ${fmtCounter(counterLatest.total)} · цвет ${fmtCounter(counterLatest.color)} · ч/б ${fmtCounter(counterLatest.bw)}${counterLatest.author_name ? ' · внёс ' + escapeHtml(counterLatest.author_name) : ''}</div>
+          ${lastCounterInterval
+            ? `<div style="margin-top:4px;"><b>С прошлой записи</b> (${fmtDateRu(lastCounterInterval.from)} → ${fmtDateRu(lastCounterInterval.to)}): ${fmtCounterDelta(lastCounterInterval.total)} всего · ${fmtCounterDelta(lastCounterInterval.color)} цвет · ${fmtCounterDelta(lastCounterInterval.bw)} ч/б</div>`
+            : '<div style="margin-top:4px; color:var(--muted);">Для расчёта прироста нужны минимум две записи.</div>'}
+        </div>
+        <div style="font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.3px; margin-bottom:6px;">История показаний</div>
+        <div style="overflow-x:auto;">
+          <table style="width:100%; min-width:640px; border-collapse:collapse; font-size:13px;">
+            <thead><tr style="border-bottom:2px solid var(--border); text-align:left;">
+              <th style="padding:8px 4px;">Дата</th>
+              <th style="padding:8px 4px;">Кто внёс</th>
+              <th style="padding:8px 4px; text-align:right;">Общий</th>
+              <th style="padding:8px 4px; text-align:right;">Цвет</th>
+              <th style="padding:8px 4px; text-align:right;">Ч/Б</th>
+              <th style="padding:8px 4px;">Комментарий</th>
+              ${canDeleteCounter ? '<th></th>' : ''}
+            </tr></thead>
+            <tbody>
+              ${[...counterReadings].reverse().map(r => `<tr style="border-bottom:1px solid var(--border);">
+                <td style="padding:8px 4px; white-space:nowrap;">${fmtDateRu(r.read_at)}</td>
+                <td style="padding:8px 4px;">${escapeHtml(r.author_name || '—')}</td>
+                <td style="padding:8px 4px; text-align:right; font-weight:700;">${fmtCounter(r.total)}</td>
+                <td style="padding:8px 4px; text-align:right;">${fmtCounter(r.color)}</td>
+                <td style="padding:8px 4px; text-align:right;">${fmtCounter(r.bw)}</td>
+                <td style="padding:8px 4px;">${escapeHtml(r.note || '')}</td>
+                ${canDeleteCounter ? `<td style="padding:8px 4px; text-align:right;"><button class="btn btn-sm btn-outline" style="color:var(--danger); border-color:var(--danger); padding:2px 7px;" onclick="deleteCounterReading('${r.id}')">✕</button></td>` : ''}
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        ${counterIntervalsDesc.length ? `
+          <div style="font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.3px; margin:14px 0 6px;">Прирост между показаниями</div>
+          <div style="overflow-x:auto;">
+            <table style="width:100%; min-width:520px; border-collapse:collapse; font-size:13px;">
+              <thead><tr style="border-bottom:2px solid var(--border); text-align:left;">
+                <th style="padding:8px 4px;">Период</th>
+                <th style="padding:8px 4px; text-align:right;">Общий</th>
+                <th style="padding:8px 4px; text-align:right;">Цвет</th>
+                <th style="padding:8px 4px; text-align:right;">Ч/Б</th>
+              </tr></thead>
+              <tbody>
+                ${counterIntervalsDesc.map(iv => `<tr style="border-bottom:1px solid var(--border);">
+                  <td style="padding:8px 4px; white-space:nowrap;">${fmtDateRu(iv.from)} → ${fmtDateRu(iv.to)}</td>
+                  <td style="padding:8px 4px; text-align:right; font-weight:700;">${fmtCounterDelta(iv.total)}</td>
+                  <td style="padding:8px 4px; text-align:right;">${fmtCounterDelta(iv.color)}</td>
+                  <td style="padding:8px 4px; text-align:right;">${fmtCounterDelta(iv.bw)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+      ` : '<div class="empty" style="padding:14px;">Показаний пока нет. Внесите первые данные при замене тонера.</div>'}
+    </div>
+
+    <div class="card" style="margin-top:12px;">
       <h3 style="margin-top:0;">Аналитика по всем товарам</h3>
       <table style="width:100%; border-collapse:collapse; font-size:13px;">
         <thead><tr style="border-bottom:2px solid var(--border); text-align:left;"><th style="padding:8px 4px;">Товар</th><th style="padding:8px 4px; text-align:right;">Выручка</th></tr></thead>
-        <tbody>${allSortedProducts.map(([name, revenue]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${name}</td><td style="padding:8px 4px; text-align:right; color:var(--primary); font-weight:bold;">${revenue.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
+        <tbody>${allSortedProducts.map(([name, revenue]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${escapeHtml(name)}</td><td style="padding:8px 4px; text-align:right; color:var(--primary); font-weight:bold;">${revenue.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    <div class="card" style="margin-top:12px;">
+      <h3 style="margin-top:0;">Аналитика по всем услугам</h3>
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <thead><tr style="border-bottom:2px solid var(--border); text-align:left;"><th style="padding:8px 4px;">Услуга</th><th style="padding:8px 4px; text-align:right;">Выручка</th></tr></thead>
+        <tbody>${allSortedServices.map(([name, revenue]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${escapeHtml(name)}</td><td style="padding:8px 4px; text-align:right; color:var(--primary); font-weight:bold;">${revenue.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
       </table>
     </div>
   `;
@@ -2441,6 +2619,7 @@ function renderAnalytics() {
   if (chartManagersInstance) chartManagersInstance.destroy();
   if (chartStatusesInstance) chartStatusesInstance.destroy();
   if (chartProductsInstance) chartProductsInstance.destroy(); 
+  if (chartServicesInstance) chartServicesInstance.destroy(); 
 
   const ctxManagers = document.getElementById('managerChart').getContext('2d');
   chartManagersInstance = new Chart(ctxManagers, {
@@ -2472,6 +2651,30 @@ function renderAnalytics() {
     }
   });
 
+  const ctxServices = document.getElementById('topServicesChart').getContext('2d');
+  chartServicesInstance = new Chart(ctxServices, {
+    type: 'bar',
+    data: {
+        labels: sortedServices.map(p => p[0]),
+        datasets: [{
+            label: 'Выручка (₽)',
+            data: sortedServices.map(p => p[1]),
+            backgroundColor: '#8b5cf6',
+            borderRadius: 4
+        }]
+    },
+    options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+            x: { ticks: { color: textColor }, grid: { color: gridColor } },
+            y: { ticks: { color: textColor }, grid: { display: false } }
+        }
+    }
+  });
+
   const ctxStatuses = document.getElementById('statusChart').getContext('2d');
   const colorMap = { new: '#f59e0b', in_queue: '#6366f1', in_work: '#3b82f6', post: '#f97316', ready: '#22c55e', issued: '#94a3b8', stop: '#ef4444' };
   const stLabels = []; const stData = []; const stColors = [];
@@ -2480,6 +2683,72 @@ function renderAnalytics() {
     type: 'doughnut', data: { labels: stLabels, datasets: [{ data: stData, backgroundColor: stColors, borderWidth: 0 }] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor } } } }
   });
+}
+
+function openCounterModal() {
+  if (!['admin', 'boss', 'manager', 'production'].includes(state.user.role)) return alert('У вас нет прав на ввод показаний.');
+  const list = [...(state.counterReadings || [])].sort((a, b) => {
+    const da = String(a.read_at || ''); const db = String(b.read_at || '');
+    if (da !== db) return da < db ? -1 : 1;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+  const last = list[list.length - 1];
+  document.getElementById('cntPrevInfo').textContent = last
+    ? `Последние показания (${fmtDateRu(last.read_at)}): общий ${Number(last.total || 0).toLocaleString('ru-RU')}, цвет ${Number(last.color || 0).toLocaleString('ru-RU')}, ч/б ${Number(last.bw || 0).toLocaleString('ru-RU')}`
+    : 'Ранее показаний не было.';
+  const now = new Date();
+  document.getElementById('cntDate').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  document.getElementById('cntTotal').value = '';
+  document.getElementById('cntColor').value = '';
+  document.getElementById('cntBw').value = '';
+  document.getElementById('cntNote').value = '';
+  document.getElementById('counterModal').classList.add('open');
+  setTimeout(() => document.getElementById('cntTotal').focus(), 50);
+}
+
+async function saveCounterReading() {
+  if (!['admin', 'boss', 'manager', 'production'].includes(state.user.role)) return alert('У вас нет прав на ввод показаний.');
+  const readAt = document.getElementById('cntDate').value;
+  const totalRaw = document.getElementById('cntTotal').value.trim();
+  const colorRaw = document.getElementById('cntColor').value.trim();
+  const bwRaw = document.getElementById('cntBw').value.trim();
+  const total = Number(totalRaw);
+  const color = colorRaw === '' ? 0 : Number(colorRaw);
+  const bw = bwRaw === '' ? 0 : Number(bwRaw);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(readAt)) return alert('Укажите дату показаний.');
+  if (totalRaw === '' || !Number.isFinite(total) || total < 0) return alert('Укажите корректный общий счётчик.');
+  if (!Number.isFinite(color) || color < 0) return alert('Укажите корректный цветной счётчик (или 0).');
+  if (!Number.isFinite(bw) || bw < 0) return alert('Укажите корректный ч/б счётчик (или 0).');
+  const note = document.getElementById('cntNote').value.trim() || null;
+  const btn = document.getElementById('cntSaveBtn');
+  btn.disabled = true; btn.textContent = 'Сохранение...';
+  try {
+    const { error } = await db.from('counter_readings').insert([{
+      read_at: readAt,
+      total: total,
+      color: color,
+      bw: bw,
+      note: note,
+      author_name: state.user.name
+    }]);
+    if (error) throw error;
+    closeModal('counterModal');
+    await loadAllData(true);
+  } catch (err) {
+    alert('Ошибка сохранения показаний: ' + (err && err.message ? err.message : err));
+  } finally {
+    btn.disabled = false; btn.textContent = 'Сохранить';
+  }
+}
+
+async function deleteCounterReading(id) {
+  if (!['admin', 'boss'].includes(state.user.role)) return alert('Удалять показания могут только босс и администратор.');
+  const rec = (state.counterReadings || []).find(r => String(r.id) === String(id));
+  const label = rec ? `${fmtDateRu(rec.read_at)} (общий ${Number(rec.total || 0).toLocaleString('ru-RU')})` : 'эту запись';
+  if (!confirm(`Удалить показания ${label}?`)) return;
+  const { error } = await db.from('counter_readings').delete().eq('id', id);
+  if (error) return alert('Ошибка удаления: ' + error.message);
+  await loadAllData(true);
 }
 
 function populatePrinterSelect() {
@@ -2832,7 +3101,7 @@ function parseFormat(v) {
 }
 
 function calcPerSheet(sheetW, sheetH, itemW, itemH, gap) {
-  const w = itemW + gap, h = itemH + gap;
+  const w = itemW + gap * 2, h = itemH + gap * 2;
   if (!(w > 0) || !(h > 0)) return 0;
   const straight = Math.floor(sheetW / w) * Math.floor(sheetH / h);
   const turned = Math.floor(sheetW / h) * Math.floor(sheetH / w);
@@ -2850,6 +3119,10 @@ function openPrintCalc(idx) {
   document.getElementById('pcGap').value = localStorage.getItem('calc_gap') || '2';
   document.getElementById('pcPerSheet').value = '';
   document.getElementById('pcSetup').value = localStorage.getItem('calc_setup') || '3';
+  const savedSheet = localStorage.getItem('calc_sheet');
+  if (savedSheet && Array.from(document.getElementById('pcSheet').options).some(o => o.value === savedSheet)) {
+    document.getElementById('pcSheet').value = savedSheet;
+  }
   document.getElementById('pcClick').value = localStorage.getItem('calc_click') || '';
   document.getElementById('pcPaper').value = localStorage.getItem('calc_paper') || '';
   document.getElementById('pcMarkup').value = localStorage.getItem('calc_markup') || '40';
@@ -2896,6 +3169,7 @@ function recalcPrintCalc() {
   const el = document.getElementById('pcResult');
   if (!el) return;
   const p = readPrintCalcParams();
+  localStorage.setItem('calc_sheet', document.getElementById('pcSheet').value);
   if (!(p.iw > 0) || !(p.ih > 0) || !(p.qty > 0)) {
     printCalcResult = null;
     el.innerHTML = '<div style="color:var(--muted)">Заполните «Формат изделия» и «Тираж» сверху — здесь появится расчёт</div>';
@@ -2939,6 +3213,64 @@ function applyPrintCalc() {
   printCalcIndex = null;
   printCalcResult = null;
   renderDraftItems();
+}
+
+/* --- Расчёт листов для производства (без цен) --- */
+function openSheetCalc(orderId, itemId) {
+  const order = state.orders.find(o => o.id === orderId);
+  const item = order ? (order.order_items || []).find(i => i.id === itemId) : null;
+  if (!order || !item) return;
+  const dims = parseFormat(item.format);
+  document.getElementById('shItemW').value = dims.w || '';
+  document.getElementById('shItemH').value = dims.h || '';
+  document.getElementById('shQty').value = Number(item.qty) > 0 ? item.qty : '';
+  document.getElementById('shGap').value = localStorage.getItem('calc_gap') || '2';
+  document.getElementById('shPerSheet').value = '';
+  document.getElementById('shSetup').value = localStorage.getItem('calc_setup') || '3';
+  const savedSheet = localStorage.getItem('calc_sheet');
+  if (savedSheet && Array.from(document.getElementById('shSheet').options).some(o => o.value === savedSheet)) {
+    document.getElementById('shSheet').value = savedSheet;
+  }
+  recalcSheetCalc();
+  document.getElementById('sheetCalcModal').classList.add('open');
+}
+
+function readSheetCalcParams() {
+  const parts = String(document.getElementById('shSheet').value || '320x450').split('x').map(Number);
+  return {
+    iw: Number(document.getElementById('shItemW').value),
+    ih: Number(document.getElementById('shItemH').value),
+    qty: Number(document.getElementById('shQty').value),
+    sw: parts[0],
+    sh: parts[1],
+    gap: Number(document.getElementById('shGap').value) || 0,
+    setup: Number(document.getElementById('shSetup').value) || 0,
+    manualPer: Number(document.getElementById('shPerSheet').value) || 0
+  };
+}
+
+function recalcSheetCalc() {
+  const el = document.getElementById('shResult');
+  if (!el) return;
+  const p = readSheetCalcParams();
+  localStorage.setItem('calc_sheet', document.getElementById('shSheet').value);
+  localStorage.setItem('calc_gap', document.getElementById('shGap').value);
+  localStorage.setItem('calc_setup', document.getElementById('shSetup').value);
+  if (!(p.iw > 0) || !(p.ih > 0) || !(p.qty > 0)) {
+    el.innerHTML = '<div style="color:var(--muted)">Заполните «Формат изделия» и «Тираж» сверху — здесь появится расчёт</div>';
+    return;
+  }
+  const per = p.manualPer > 0 ? Math.floor(p.manualPer) : calcPerSheet(p.sw, p.sh, p.iw, p.ih, p.gap);
+  if (!(per > 0)) {
+    el.innerHTML = '<div style="color:var(--danger)">Изделие такого размера не помещается на выбранный лист — выберите лист крупнее</div>';
+    return;
+  }
+  const sheets = Math.ceil(p.qty / per);
+  const sheetsTotal = sheets + p.setup;
+  el.innerHTML = `
+    <div class="pc-row"><span>Изделий на листе</span><b>${per.toLocaleString('ru-RU')} <span style="color:var(--muted); font-weight:400">${p.manualPer > 0 ? '(вручную)' : '(авто)'}</span></b></div>
+    <div class="pc-row"><span>Листов на тираж</span><b>${sheets.toLocaleString('ru-RU')}</b></div>
+    <div class="pc-row"><span>Листов с приладкой (+${p.setup.toLocaleString('ru-RU')})</span><b>${sheetsTotal.toLocaleString('ru-RU')}</b></div>`;
 }
 
 /* --- Подсказки изделий и форматов из уже заведённых заказов --- */
@@ -3452,13 +3784,21 @@ async function fetchAllRows(table) {
 async function downloadBackup() {
   const btn = document.getElementById('btnBackup');
   const statusEl = document.getElementById('backupStatus');
-  const tables = ['orders', 'order_items', 'logs', 'clients', 'materials', 'services', 'staff', 'order_templates', 'journal_logs', 'stock_logs'];
+  const tables = ['orders', 'order_items', 'logs', 'clients', 'materials', 'services', 'staff', 'order_templates', 'journal_logs', 'stock_logs', 'counter_readings'];
   if (btn) { btn.disabled = true; btn.textContent = 'Собираю данные...'; }
   try {
     const backup = { app: 'Dynamic Print CRM', exported_at: new Date().toISOString(), counts: {}, tables: {} };
     for (const t of tables) {
       if (statusEl) statusEl.textContent = 'Загрузка: ' + t + '…';
-      const rows = await fetchAllRows(t);
+      let rows;
+      try {
+        rows = await fetchAllRows(t);
+      } catch (readErr) {
+        const msg = readErr && readErr.message ? readErr.message : String(readErr || '');
+        const missingNewTable = t === 'counter_readings' && (readErr && readErr.code === '42P01' || /does not exist|could not find the table/i.test(msg));
+        if (!missingNewTable) throw readErr;
+        rows = [];
+      }
       backup.tables[t] = rows;
       backup.counts[t] = rows.length;
     }
@@ -3526,11 +3866,22 @@ function downloadAnalyticsExcel() {
     let dateFrom = null; if (dateFromRaw && dateFromRaw.includes('.')) { const parts = dateFromRaw.split('.'); if (parts.length === 3) dateFrom = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`; }
     let dateTo = null; if (dateToRaw && dateToRaw.includes('.')) { const parts = dateToRaw.split('.'); if (parts.length === 3) dateTo = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`; }
     const filteredOrders = state.orders.filter(o => { if (!o.created_at) return false; const d = new Date(o.created_at).toLocaleDateString('en-CA'); if (dateFrom && d < dateFrom) return false; if (dateTo && d > dateTo) return false; return true; });
-    let totalOrders = filteredOrders.length; let totalRevenue = 0; let totalDebt = 0; let totalTurnover = 0; const managerStats = {}; 
+    let totalOrders = filteredOrders.length; let totalRevenue = 0; let totalDebt = 0; let totalTurnover = 0; const managerStats = {};
+    const productStats = {}; const serviceStats = {};
     filteredOrders.forEach(o => {
       const items = o.order_items || []; const sum = getOrderTotal(o); totalTurnover += sum;
       if (!managerStats[o.manager]) managerStats[o.manager] = { revenue: 0, turnover: 0, debt: 0 }; managerStats[o.manager].turnover += sum;
       if (o.is_paid) { totalRevenue += sum; managerStats[o.manager].revenue += sum; } else { totalDebt += sum; managerStats[o.manager].debt += sum; }
+      items.forEach(item => {
+        const name = item.item_name || 'Без названия';
+        if (!productStats[name]) productStats[name] = 0;
+        productStats[name] += Number(item.sum || 0);
+        (item.services || []).forEach(s => {
+          const sname = s.name || 'Услуга';
+          if (!serviceStats[sname]) serviceStats[sname] = 0;
+          serviceStats[sname] += getServiceSum(s);
+        });
+      });
     });
     let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; csvContent += "СВОДКА ПО АНАЛИТИКЕ\n"; csvContent += "Период;" + (dateFromRaw || 'все время') + " - " + (dateToRaw || 'все время') + "\n\n";
     csvContent += "Показатель;Значение\n"; csvContent += "Всего заказов;" + totalOrders + "\n"; csvContent += "Оплачено (Выручка);" + totalRevenue + "\n";
@@ -3538,6 +3889,11 @@ function downloadAnalyticsExcel() {
     csvContent += "РАЗБИВКА ПО МЕНЕДЖЕРАМ\n"; csvContent += "Менеджер;Оплачено (Выручка);Долги;Общий оборот\n";
     const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
     sortedManagers.forEach(([mgr, stats]) => { csvContent += `"${mgr}";${stats.revenue};${stats.debt};${stats.turnover}\n`; });
+    const csvName = value => '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+    csvContent += "\nТОВАРЫ\nТовар;Выручка\n";
+    Object.entries(productStats).sort((a, b) => b[1] - a[1]).forEach(([name, revenue]) => { csvContent += `${csvName(name)};${revenue}\n`; });
+    csvContent += "\nУСЛУГИ\nУслуга;Выручка\n";
+    Object.entries(serviceStats).sort((a, b) => b[1] - a[1]).forEach(([name, revenue]) => { csvContent += `${csvName(name)};${revenue}\n`; });
     const encodedUri = encodeURI(csvContent); const link = document.createElement("a");
     link.setAttribute("href", encodedUri); link.setAttribute("download", `analytics_export_${new Date().toLocaleDateString('en-CA')}.csv`);
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
