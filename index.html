@@ -10,8 +10,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <!-- КОНЕЦ ДОБАВЛЕНИЯ ДЛЯ PWA -->
 <title>Dynamic Print · CRM v2</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="supabase-js-2.120.1.min.js"></script>
+<script src="chart-4.6.3.min.js"></script>
 <style>
 :root{--bg:#f3f4f6;--card:#fff;--text:#111827;--muted:#6b7280;--primary:#1d4ed8;--primary-dark:#1e3a8a;--danger:#dc2626;--success:#15803d;--warning:#d97706;--border:#e5e7eb;--radius:14px;--input-bg:#fff;--shadow:0 1px 3px rgba(0,0,0,.04);--nav-active-bg:#eff6ff}
 [data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--primary:#3b82f6;--primary-dark:#1e3a8a;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b;--border:#334155;--input-bg:#0f172a;--shadow:0 1px 3px rgba(0,0,0,.3);--nav-active-bg:rgba(59,130,246,.15)}
@@ -1022,6 +1022,7 @@ let chartServicesInstance = null;
 let logoClickCount = 0;
 let logoTimer = null;
 let autoRefreshInterval = null;
+let dataLoadsInFlight = 0;
 const JOURNAL_PAGE_SIZE = 500;
 let journalMeta = { orders: { loadedAll: false, loading: false }, stock: { loadedAll: false, loading: false } };
 
@@ -1556,6 +1557,7 @@ async function handleLoginSuccess(email) {
 
   if (autoRefreshInterval) clearInterval(autoRefreshInterval);
   autoRefreshInterval = setInterval(async () => {
+      if (document.hidden || !navigator.onLine || dataLoadsInFlight > 0) return;
       if (document.querySelector('.modal-backdrop.open')) return;
       const scrollY = window.scrollY;
       await loadAllData(true);
@@ -1671,6 +1673,7 @@ async function manualRefresh() {
 }
 
 async function loadAllData(silent = false) {
+  dataLoadsInFlight++;
   try {
     const currentManagerFilter = document.getElementById('ordFilterManager').value;
 
@@ -1727,6 +1730,8 @@ async function loadAllData(silent = false) {
   } catch (err) { 
       if(!silent) alert('Ошибка загрузки данных: ' + err.message); 
       else console.error('Ошибка тихой загрузки: ' + err.message);
+  } finally {
+      dataLoadsInFlight--;
   }
 }
 
@@ -4276,7 +4281,7 @@ function printSelectedOrdersPDF() {
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').then(reg => {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
         // ПРИНУДИТЕЛЬНОЕ ОБНОВЛЕНИЕ
         reg.onupdatefound = () => {
           const installingWorker = reg.installing;
@@ -4289,6 +4294,8 @@ function printSelectedOrdersPDF() {
             }
           };
         };
+        // Проверяем обновление service worker при каждом открытии, не полагаясь на HTTP-кэш.
+        reg.update().catch(() => {});
       }).catch(err => {
         console.log('SW registration failed', err);
       });
