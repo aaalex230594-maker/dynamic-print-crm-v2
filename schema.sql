@@ -3,9 +3,9 @@
 -- Снимок структуры актуален на 18.12.2026.
 -- Включает этапы: общие настройки расчёта тиража (print_calc_settings),
 -- цена листа у материала (materials.price_per_sheet) и базы автоматического
--- количества услуг (services.calc_basis).
+-- количества услуг (services.calc_basis, чистовые листы order_items.run_sheets).
 -- Для уже работающей базы новые объекты добавляются отдельными миграциями:
--- calc_settings.sql, material_prices.sql, service_calc_basis.sql.
+-- calc_settings.sql, material_prices.sql, service_calc_basis.sql, run_sheets.sql.
 --
 -- Только структура и одна служебная строка настроек по умолчанию (id = 1).
 -- Пользовательских данных, пользователей и паролей Supabase Auth
@@ -108,6 +108,7 @@ create table public."order_items" (
   "price" numeric default 0 not null,
   "sum" numeric generated always as (((qty)::numeric * price)) stored,
   "spent_sheets" integer default 0 not null,
+  "run_sheets" integer,
   "paper_deducted" boolean default false not null,
   "item_type" text default 'own'::text not null,
   "status" text default 'new'::text not null,
@@ -209,6 +210,7 @@ alter table public."materials" add constraint "materials_pkey" PRIMARY KEY (id);
 alter table public."materials" add constraint "materials_price_per_sheet_check" CHECK (((price_per_sheet IS NULL) OR (price_per_sheet >= (0)::numeric)));
 alter table public."order_items" add constraint "order_items_legacy_id_key" UNIQUE (legacy_id);
 alter table public."order_items" add constraint "order_items_pkey" PRIMARY KEY (id);
+alter table public."order_items" add constraint "order_items_run_sheets_check" CHECK (((run_sheets IS NULL) OR (run_sheets >= 0)));
 alter table public."order_templates" add constraint "order_templates_pkey" PRIMARY KEY (id);
 alter table public."orders" add constraint "orders_legacy_id_key" UNIQUE (legacy_id);
 alter table public."orders" add constraint "orders_pkey" PRIMARY KEY (id);
