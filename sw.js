@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dp-crm-v40';
+const CACHE_NAME = 'dp-crm-v41';
 const SCOPE_URL = new URL('./', self.location.href).href;
 const SCOPE_PATH = new URL('./', self.location.href).pathname;
 const INDEX_URL = new URL('./index.html', self.location.href).href;
