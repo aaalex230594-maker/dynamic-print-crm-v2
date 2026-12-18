@@ -608,6 +608,39 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       <button class="btn btn-primary" style="width:100%" id="btnBackup" onclick="downloadBackup()">💾 Скачать бэкап</button>
       <div id="backupStatus" style="font-size:12px;color:var(--muted); margin-top:8px; line-height:1.4;"></div>
     </div>
+    <div class="card" style="margin-top:12px;" id="calcSettingsCard">
+      <h3 style="margin-top:0">Настройки расчёта тиража</h3>
+      <p style="font-size:12px;color:var(--muted); margin-top:-4px;">Общие значения по умолчанию для всех сотрудников. Конкретный менеджер может изменить их в окне расчёта для отдельного заказа — остальные настройки от этого не изменятся.</p>
+      <div id="calcSettingsStatus" style="font-size:12px;color:var(--muted); margin:-4px 0 10px; line-height:1.45;"></div>
+      <div id="calcSettingsForm">
+        <div class="row-2">
+          <div class="form-group"><label>Стандартный лист</label>
+            <select id="csSheet" onchange="markCalcSettingsDirty()">
+              <option value="320x450">320×450 (SRA3)</option>
+              <option value="330x488">330×488</option>
+              <option value="328x486">328×486</option>
+              <option value="330x480">330×480</option>
+              <option value="310x470">310×470</option>
+              <option value="297x420">297×420 (A3)</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Вылет/зазор с каждой стороны, мм</label><input type="number" id="csGap" min="0" step="0.5" oninput="markCalcSettingsDirty()" /></div>
+        </div>
+        <div class="row-2">
+          <div class="form-group"><label>Приладка, листов</label><input type="number" id="csSetup" min="0" step="1" oninput="markCalcSettingsDirty()" /></div>
+          <div class="form-group"><label>Наценка по умолчанию, %</label><input type="number" id="csMarkup" min="0" step="1" oninput="markCalcSettingsDirty()" /></div>
+        </div>
+        <div class="row-2">
+          <div class="form-group"><label>Цена листа бумаги, ₽</label><input type="number" id="csPaper" min="0" step="0.01" oninput="markCalcSettingsDirty()" /></div>
+          <div class="form-group"><label>Цена клика за сторону, ₽</label><input type="number" id="csClick" min="0" step="0.01" oninput="markCalcSettingsDirty()" /></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <button type="button" class="btn btn-primary btn-sm" style="flex:1" id="btnSaveCalcSettings" onclick="saveCalcSettings()">Сохранить настройки</button>
+          <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-calc-settings-toggle onclick="toggleSharedCalcSettings()">Вернуть локальные настройки</button>
+        </div>
+        <div style="font-size:11px;color:var(--muted);line-height:1.4;">Менять общие настройки могут только администратор и руководство. Если новые поля ещё не появились в окне расчёта — один раз обнови страницу с Ctrl+Shift+R.</div>
+      </div>
+    </div>
   </section>
 </div>
 
@@ -1061,7 +1094,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const THEME_KEY = 'print_crm_theme';
 const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
-let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [], counterReadings: [] };
+let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [], counterReadings: [], calcSettings: null };
 let expandedOrders = new Set();
 let orderRowClickTimer = null;
 let draftOrderItems = [];
@@ -1069,7 +1102,9 @@ let ordersServicesEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
 const TILE_MODE_KEY = 'dp_tiles_ui_v1';
+const CALC_SETTINGS_MODE_KEY = 'dp_shared_calc_v1';
 let activeDraftItemPanel = null;
+let calcSettingsFormDirty = false;
 let pendingPrintItemId = null;
 let pendingPrintOrderId = null;
 let activeOrderCardModalId = null;
@@ -1761,6 +1796,18 @@ async function loadAllData(silent = false) {
     state.services = resServices.data || [];
     state.defectLogs = resDefects.data || [];
 
+    // Общие настройки расчёта тиража. Если SQL-миграция ещё не выполнена,
+    // просто остаёмся на прежних локальных настройках — загрузка CRM не падает.
+    try {
+      const resCalcSettings = await db.from('print_calc_settings').select('*').eq('id', 1).maybeSingle();
+      if (resCalcSettings.error) throw resCalcSettings.error;
+      state.calcSettings = resCalcSettings.data || null;
+    } catch (calcSettingsErr) {
+      // Таблицы может ещё не быть, либо это временный сбой сети.
+      // Ранее загруженные настройки не затираем.
+      if (!state.calcSettings) state.calcSettings = null;
+    }
+
     try {
       const resCounters = await db.from('counter_readings').select('*').order('read_at', { ascending: true }).order('created_at', { ascending: true });
       if (resCounters.error) throw resCounters.error;
@@ -1777,7 +1824,7 @@ async function loadAllData(silent = false) {
     document.getElementById('ordFilterManager').innerHTML = mgrOptions;
     document.getElementById('ordFilterManager').value = managers.includes(currentManagerFilter) ? currentManagerFilter : 'ALL';
     
-    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList();
+    renderOrders(); renderTemplates(); renderHistory(); renderStockLogs(); renderCalc(); renderServicesList(); renderCalcSettingsUI();
     if (activeOrderCardModalId && document.getElementById('orderCardModal').classList.contains('open')) {
         openOrderCardModal(activeOrderCardModalId);
     }
@@ -2126,6 +2173,145 @@ function renderServicesList() {
 
 function tileModeEnabled() {
   try { return localStorage.getItem(TILE_MODE_KEY) !== 'classic'; } catch (e) { return true; }
+}
+
+/* --- Общие настройки расчёта тиража (этап 2). При отключении или отсутствии таблицы используется прежняя логика localStorage. --- */
+function sharedCalcSettingsEnabled() {
+  try { return localStorage.getItem(CALC_SETTINGS_MODE_KEY) !== 'off'; } catch (e) { return true; }
+}
+
+function getLocalCalcDefaults() {
+  try {
+    return {
+      sheet: localStorage.getItem('calc_sheet') || '320x450',
+      gap: localStorage.getItem('calc_gap') || '2',
+      setup: localStorage.getItem('calc_setup') || '3',
+      paper_price: localStorage.getItem('calc_paper') || '',
+      click_price: localStorage.getItem('calc_click') || '',
+      markup: localStorage.getItem('calc_markup') || '40'
+    };
+  } catch (e) {
+    return { sheet: '320x450', gap: '2', setup: '3', paper_price: '', click_price: '', markup: '40' };
+  }
+}
+
+function persistLocalCalcDefaults(values) {
+  // При активных общих настройках не перезаписываем старые локальные
+  // значения браузера — они нужны для мгновенного отката на прежний режим.
+  if (sharedCalcSettingsEnabled() && state.calcSettings) return;
+  try {
+    Object.entries(values).forEach(([key, value]) => localStorage.setItem(key, value));
+  } catch (e) {}
+}
+
+function getCalcSettingsOrDefaults() {
+  const shared = sharedCalcSettingsEnabled() ? state.calcSettings : null;
+  if (shared) {
+    return {
+      source: 'shared',
+      sheet: String(shared.sheet || '320x450'),
+      gap: String(shared.gap ?? 2),
+      setup: String(shared.setup ?? 3),
+      paper_price: String(shared.paper_price ?? 0),
+      click_price: String(shared.click_price ?? 0),
+      markup: String(shared.markup ?? 40)
+    };
+  }
+  return Object.assign({ source: 'local' }, getLocalCalcDefaults());
+}
+
+function markCalcSettingsDirty() { calcSettingsFormDirty = true; }
+
+function toggleSharedCalcSettings() {
+  const next = !sharedCalcSettingsEnabled();
+  try { localStorage.setItem(CALC_SETTINGS_MODE_KEY, next ? 'on' : 'off'); } catch (e) {}
+  calcSettingsFormDirty = false;
+  renderCalcSettingsUI(true);
+}
+
+function renderCalcSettingsUI(force = false) {
+  const statusEl = document.getElementById('calcSettingsStatus');
+  if (!statusEl) return;
+  const enabled = sharedCalcSettingsEnabled();
+  const available = !!state.calcSettings;
+  if (force || !calcSettingsFormDirty) {
+    const src = available ? state.calcSettings : getLocalCalcDefaults();
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+    const sheetEl = document.getElementById('csSheet');
+    if (sheetEl) {
+      const wanted = String(src.sheet || '320x450');
+      sheetEl.value = Array.from(sheetEl.options || []).some(o => o.value === wanted) ? wanted : '320x450';
+    }
+    setVal('csGap', available ? String(src.gap ?? 2) : src.gap);
+    setVal('csSetup', available ? String(src.setup ?? 3) : src.setup);
+    setVal('csPaper', available ? String(src.paper_price ?? 0) : src.paper_price);
+    setVal('csClick', available ? String(src.click_price ?? 0) : src.click_price);
+    setVal('csMarkup', available ? String(src.markup ?? 40) : src.markup);
+  }
+  if (!available) {
+    statusEl.innerHTML = '<span style="color:var(--warning); font-weight:600;">Общие настройки в базе пока не созданы.</span> Выполните SQL из файла <b>calc_settings.sql</b> в Supabase и обновите страницу. Пока используется прежний локальный расчёт.';
+  } else if (!enabled) {
+    statusEl.innerHTML = '<span style="color:var(--warning); font-weight:600;">На этом устройстве включены локальные настройки, как раньше.</span> Ниже показаны общие значения из базы; чтобы применять их здесь, нажмите «Включить общие настройки».';
+  } else {
+    let meta = '';
+    if (state.calcSettings.updated_at) {
+      const dt = new Date(state.calcSettings.updated_at);
+      if (!isNaN(dt.getTime())) meta += ' · изменено ' + dt.toLocaleString('ru-RU');
+    }
+    if (state.calcSettings.updated_by) meta += ' · ' + escapeHtml(state.calcSettings.updated_by);
+    statusEl.innerHTML = '<span style="color:var(--success); font-weight:600;">Общие настройки активны.</span> Они применяются при следующем открытии расчёта тиража; уже открытые заказы не меняются.' + meta;
+  }
+  document.querySelectorAll('[data-calc-settings-toggle]').forEach(btn => {
+    btn.textContent = enabled ? 'Вернуть локальные настройки' : 'Включить общие настройки';
+    btn.disabled = !available;
+  });
+  const saveBtn = document.getElementById('btnSaveCalcSettings');
+  if (saveBtn) {
+    saveBtn.disabled = !available || !!saveBtn.dataset.saving;
+    if (!saveBtn.dataset.saving) saveBtn.textContent = 'Сохранить настройки';
+  }
+}
+
+async function saveCalcSettings() {
+  if (!state.calcSettings) {
+    alert('Сначала выполните SQL из файла calc_settings.sql в Supabase и обновите страницу.');
+    return;
+  }
+  const allowedSheets = ['320x450', '330x488', '328x486', '330x480', '310x470', '297x420'];
+  const sheet = document.getElementById('csSheet').value;
+  const payload = {
+    sheet,
+    gap: Number(document.getElementById('csGap').value),
+    setup: Number(document.getElementById('csSetup').value),
+    paper_price: Number(document.getElementById('csPaper').value),
+    click_price: Number(document.getElementById('csClick').value),
+    markup: Number(document.getElementById('csMarkup').value)
+  };
+  if (!allowedSheets.includes(sheet)) return alert('Выберите лист из списка.');
+  const checks = [['gap', 'Зазор'], ['setup', 'Приладка'], ['paper_price', 'Цена листа'], ['click_price', 'Цена клика'], ['markup', 'Наценка']];
+  for (const [key, label] of checks) {
+    if (!Number.isFinite(payload[key]) || payload[key] < 0) return alert(label + ': укажите число не меньше 0.');
+  }
+  const btn = document.getElementById('btnSaveCalcSettings');
+  btn.disabled = true;
+  btn.dataset.saving = '1';
+  btn.textContent = 'Сохранение...';
+  try {
+    const { data, error } = await db.from('print_calc_settings')
+      .update({ ...payload, updated_at: new Date().toISOString(), updated_by: state.user ? state.user.name : null })
+      .eq('id', 1).select().single();
+    if (error) throw error;
+    state.calcSettings = data;
+    calcSettingsFormDirty = false;
+    delete btn.dataset.saving;
+    renderCalcSettingsUI(true);
+    alert('Общие настройки сохранены');
+  } catch (err) {
+    delete btn.dataset.saving;
+    btn.disabled = false;
+    btn.textContent = 'Сохранить настройки';
+    alert('Не удалось сохранить общие настройки: ' + (err && err.message ? err.message : err));
+  }
 }
 
 function pluralRu(value, one, few, many) {
@@ -3295,19 +3481,18 @@ function openPrintCalc(idx) {
   if (!item) return;
   printCalcIndex = idx;
   const dims = parseFormat(item.format);
+  const calcDefaults = getCalcSettingsOrDefaults();
   document.getElementById('pcItemW').value = dims.w || '';
   document.getElementById('pcItemH').value = dims.h || '';
   document.getElementById('pcQty').value = Number(item.qty) > 0 ? item.qty : '';
-  document.getElementById('pcGap').value = localStorage.getItem('calc_gap') || '2';
+  document.getElementById('pcGap').value = calcDefaults.gap;
   document.getElementById('pcPerSheet').value = '';
-  document.getElementById('pcSetup').value = localStorage.getItem('calc_setup') || '3';
-  const savedSheet = localStorage.getItem('calc_sheet');
-  if (savedSheet && Array.from(document.getElementById('pcSheet').options).some(o => o.value === savedSheet)) {
-    document.getElementById('pcSheet').value = savedSheet;
-  }
-  document.getElementById('pcClick').value = localStorage.getItem('calc_click') || '';
-  document.getElementById('pcPaper').value = localStorage.getItem('calc_paper') || '';
-  document.getElementById('pcMarkup').value = localStorage.getItem('calc_markup') || '40';
+  document.getElementById('pcSetup').value = calcDefaults.setup;
+  const pcSheetEl = document.getElementById('pcSheet');
+  pcSheetEl.value = Array.from(pcSheetEl.options).some(o => o.value === calcDefaults.sheet) ? calcDefaults.sheet : '320x450';
+  document.getElementById('pcClick').value = calcDefaults.click_price;
+  document.getElementById('pcPaper').value = calcDefaults.paper_price;
+  document.getElementById('pcMarkup').value = calcDefaults.markup;
   document.getElementById('pcSides').value = item.color === '4+4' ? '2' : (item.color === '4+0' ? '1' : '0');
   recalcPrintCalc();
   document.getElementById('printCalcModal').classList.add('open');
@@ -3351,7 +3536,7 @@ function recalcPrintCalc() {
   const el = document.getElementById('pcResult');
   if (!el) return;
   const p = readPrintCalcParams();
-  localStorage.setItem('calc_sheet', document.getElementById('pcSheet').value);
+  persistLocalCalcDefaults({ calc_sheet: document.getElementById('pcSheet').value });
   if (!(p.iw > 0) || !(p.ih > 0) || !(p.qty > 0)) {
     printCalcResult = null;
     el.innerHTML = '<div style="color:var(--muted)">Заполните «Формат изделия» и «Тираж» сверху — здесь появится расчёт</div>';
@@ -3386,11 +3571,13 @@ function applyPrintCalc() {
   item.is_fixed_sum = true;
   item.sum = r.price;
   item.price = r.qty > 0 ? (r.price / r.qty) : 0;
-  localStorage.setItem('calc_gap', document.getElementById('pcGap').value);
-  localStorage.setItem('calc_setup', document.getElementById('pcSetup').value);
-  localStorage.setItem('calc_click', document.getElementById('pcClick').value);
-  localStorage.setItem('calc_paper', document.getElementById('pcPaper').value);
-  localStorage.setItem('calc_markup', document.getElementById('pcMarkup').value);
+  persistLocalCalcDefaults({
+    calc_gap: document.getElementById('pcGap').value,
+    calc_setup: document.getElementById('pcSetup').value,
+    calc_click: document.getElementById('pcClick').value,
+    calc_paper: document.getElementById('pcPaper').value,
+    calc_markup: document.getElementById('pcMarkup').value
+  });
   closeModal('printCalcModal');
   printCalcIndex = null;
   printCalcResult = null;
@@ -3404,16 +3591,15 @@ function openSheetCalc(orderId, itemId) {
   const item = order ? (order.order_items || []).find(i => i.id === itemId) : null;
   if (!order || !item) return;
   const dims = parseFormat(item.format);
+  const calcDefaults = getCalcSettingsOrDefaults();
   document.getElementById('shItemW').value = dims.w || '';
   document.getElementById('shItemH').value = dims.h || '';
   document.getElementById('shQty').value = Number(item.qty) > 0 ? item.qty : '';
-  document.getElementById('shGap').value = localStorage.getItem('calc_gap') || '2';
+  document.getElementById('shGap').value = calcDefaults.gap;
   document.getElementById('shPerSheet').value = '';
-  document.getElementById('shSetup').value = localStorage.getItem('calc_setup') || '3';
-  const savedSheet = localStorage.getItem('calc_sheet');
-  if (savedSheet && Array.from(document.getElementById('shSheet').options).some(o => o.value === savedSheet)) {
-    document.getElementById('shSheet').value = savedSheet;
-  }
+  document.getElementById('shSetup').value = calcDefaults.setup;
+  const shSheetEl = document.getElementById('shSheet');
+  shSheetEl.value = Array.from(shSheetEl.options).some(o => o.value === calcDefaults.sheet) ? calcDefaults.sheet : '320x450';
   recalcSheetCalc();
   document.getElementById('sheetCalcModal').classList.add('open');
 }
@@ -3436,9 +3622,11 @@ function recalcSheetCalc() {
   const el = document.getElementById('shResult');
   if (!el) return;
   const p = readSheetCalcParams();
-  localStorage.setItem('calc_sheet', document.getElementById('shSheet').value);
-  localStorage.setItem('calc_gap', document.getElementById('shGap').value);
-  localStorage.setItem('calc_setup', document.getElementById('shSetup').value);
+  persistLocalCalcDefaults({
+    calc_sheet: document.getElementById('shSheet').value,
+    calc_gap: document.getElementById('shGap').value,
+    calc_setup: document.getElementById('shSetup').value
+  });
   if (!(p.iw > 0) || !(p.ih > 0) || !(p.qty > 0)) {
     el.innerHTML = '<div style="color:var(--muted)">Заполните «Формат изделия» и «Тираж» сверху — здесь появится расчёт</div>';
     return;
