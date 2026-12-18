@@ -325,6 +325,9 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 .item-tile.tile-next { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220, 38, 38, .14); }
 .item-tile.tile-open { border-color: var(--primary); background: var(--nav-active-bg); }
 .item-tile.tile-open .item-tile-label { color: var(--primary); }
+.item-tile-sub.calc-profit-line { color: var(--success); font-weight: 600; }
+.item-tile-sub.calc-profit-line.is-negative { color: var(--danger); }
+.item-tile-sub.calc-profit-line.is-stale { color: var(--warning); }
 .item-tile-editor { margin: 0 0 10px; padding: 12px; border: 1px solid var(--primary); border-radius: 10px; background: var(--card); }
 .item-tile-editor-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .item-tile-editor-title { font-size: 11px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: .3px; }
@@ -1116,6 +1119,7 @@ let ordersServicesEnabled = null;
 let materialPricesEnabled = null;
 let serviceCalcBasisEnabled = null;
 let runSheetsColumnEnabled = null;
+let calcSnapshotColumnEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
 const TILE_MODE_KEY = 'dp_tiles_ui_v1';
@@ -1664,6 +1668,7 @@ async function handleLoginSuccess(email) {
   await checkMaterialPriceColumn();
   await checkServiceCalcBasisColumn();
   await checkRunSheetsColumn();
+  await checkCalcSnapshotColumn();
   await loadAllData();
   applyOrdersView();
   initDraggableRefreshBtn();
@@ -3445,7 +3450,7 @@ function onClientSelectChange() {
 
 function addOrderItemBlock() {
   const newIdx = draftOrderItems.length;
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, sum: 0, spent_sheets: 0, run_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false, is_fixed_sum: false, printer_name: null, services: [] });
+  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, sum: 0, spent_sheets: 0, run_sheets: 0, calc_snapshot: null, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false, is_fixed_sum: false, printer_name: null, services: [] });
   activeDraftItemPanel = { idx: newIdx, section: 'main' };
   renderDraftItems();
 }
@@ -3611,7 +3616,28 @@ function recalcPrintCalc() {
     el.innerHTML = '<div style="color:var(--danger)">Изделие такого размера не помещается на выбранный лист — выберите лист крупнее</div>';
     return;
   }
-  printCalcResult = { qty: p.qty, per: r.per, sheets: r.sheets, sheetsTotal: r.sheetsTotal, cost: r.cost, price: r.price };
+  printCalcResult = {
+    qty: p.qty,
+    per: r.per,
+    sheets: r.sheets,
+    sheetsTotal: r.sheetsTotal,
+    paperCost: r.paperCost,
+    printCost: r.printCost,
+    cost: r.cost,
+    price: r.price,
+    params: {
+      itemW: p.iw,
+      itemH: p.ih,
+      sheet: document.getElementById('pcSheet').value,
+      gap: p.gap,
+      setup: p.setup,
+      sides: p.sides,
+      paperPrice: p.paperPrice,
+      clickPrice: p.clickPrice,
+      markup: p.markup,
+      manualPer: p.manualPer
+    }
+  };
   el.innerHTML = `
     <div class="pc-row"><span>Изделий на листе</span><b>${r.per} <span style="color:var(--muted); font-weight:400">${p.manualPer > 0 ? '(вручную)' : '(авто)'}</span></b></div>
     <div class="pc-row"><span>Листов на тираж</span><b>${r.sheets}</b></div>
@@ -3632,6 +3658,37 @@ function applyPrintCalc() {
   item.qty = r.qty;
   item.spent_sheets = r.sheetsTotal;
   item.run_sheets = r.sheets;
+  const calcParams = r.params || {};
+  item.calc_snapshot = {
+    version: 1,
+    calculatedAt: new Date().toISOString(),
+    calculatedBy: state.user ? state.user.name : null,
+    params: {
+      format: String(item.format || '').trim(),
+      materialId: item.material_id || null,
+      color: item.color || null,
+      qty: r.qty,
+      itemW: calcParams.itemW ?? null,
+      itemH: calcParams.itemH ?? null,
+      sheet: calcParams.sheet || null,
+      gap: calcParams.gap ?? null,
+      setup: calcParams.setup ?? null,
+      sides: calcParams.sides ?? null,
+      paperPrice: calcParams.paperPrice ?? null,
+      clickPrice: calcParams.clickPrice ?? null,
+      markup: calcParams.markup ?? null,
+      manualPer: calcParams.manualPer || null
+    },
+    per: r.per,
+    sheets: r.sheets,
+    sheetsTotal: r.sheetsTotal,
+    runSheets: r.sheets,
+    paperCost: r.paperCost,
+    printCost: r.printCost,
+    cost: r.cost,
+    price: r.price,
+    markupPercent: Number(calcParams.markup) || 0
+  };
   item.is_fixed_sum = true;
   item.sum = r.price;
   item.price = r.qty > 0 ? (r.price / r.qty) : 0;
@@ -3809,6 +3866,7 @@ function renderDraftItemPanel(idx, section) {
         </div>
       </div>
       <label class="item-tile-check"><input type="checkbox" ${isFixed ? 'checked' : ''} onchange="updateDraftItem(${idx}, 'is_fixed_sum', this.checked)" /><span><b>Фиксированная сумма</b> — когда важна итоговая цена, а не цена за штуку</span></label>
+      ${canSeeCalcProfit() ? renderCalcProfitBlock(item, idx) : ''}
     `;
   } else if (section === 'services') {
     title = 'Услуги позиции';
@@ -3913,6 +3971,7 @@ function renderDraftItemsTiles() {
       ? (sum > 0 ? `Фикс. ${fmt(sum)} ₽` : 'Сумма не задана')
       : (price > 0 ? `${fmt(price)} ₽ / шт` : 'Не задана');
     const priceSub = total > 0 ? `Итог позиции: ${fmt(total)} ₽` : 'Нажмите, чтобы указать цену';
+    const profitInfo = canSeeCalcProfit() ? getCalcProfitInfo(item) : null;
     const servicesValue = itemServices.length ? `${fmt(svcSum)} ₽` : 'Не добавлены';
     const servicesSub = itemServices.length
       ? `${itemServices.length} ${pluralRu(itemServices.length, 'услуга', 'услуги', 'услуг')}`
@@ -3956,6 +4015,7 @@ function renderDraftItemsTiles() {
           <span class="item-tile-label">Цена</span>
           <span class="item-tile-value">${escapeHtml(priceValue)}</span>
           <span class="item-tile-sub">${escapeHtml(priceSub)}</span>
+          ${profitInfo ? `<span class="item-tile-sub calc-profit-line${profitInfo.stale ? ' is-stale' : ''}${profitInfo.profit < 0 ? ' is-negative' : ''}">Себестоимость ${formatCalcMoney(profitInfo.cost)} ₽ · прибыль ${formatCalcMoney(profitInfo.profit)} ₽${profitInfo.stale ? ' · расчёт устарел' : ''}</span>` : ''}
         </button>
         <button type="button" class="${tileClass('services')}" onclick="toggleDraftItemPanel(${idx}, 'services')">
           <span class="item-tile-label">Услуги</span>
@@ -4074,6 +4134,7 @@ function renderDraftItemsClassic() {
         ${runSheetsColumnEnabled === true ? `<div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Листов тиража без приладки (для услуг)</label><input type="number" min="0" placeholder="0" value="${item.run_sheets || 0}" oninput="updateDraftItem(${idx}, 'run_sheets', this.value)" /></div>` : ''}
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Итоговая сумма позиции</label><div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">${currentSum.toLocaleString('ru-RU')} ₽</div></div>
       </div>
+      ${canSeeCalcProfit() ? renderCalcProfitBlock(item, idx) : ''}
       <div style="margin-bottom:8px">
         <button type="button" class="btn btn-sm btn-outline" style="width:100%" onclick="openPrintCalc(${idx})">📐 Рассчитать тираж (листы, себестоимость, цена)</button>
       </div>
@@ -4106,6 +4167,7 @@ function updateDraftItem(idx, field, val) {
   else { item.sum = (item.qty || 0) * (item.price || 0); }
   const sumEl = document.getElementById(`item-sum-${idx}`);
   if (sumEl) { sumEl.textContent = getDraftItemTotal(item).toLocaleString('ru-RU') + ' ₽'; }
+  updateCalcProfitBox(idx);
   calcTotal();
 }
 
@@ -4122,9 +4184,89 @@ function getServiceSum(s) { return (Number(s.qty) || 0) * (Number(s.price) || 0)
 function getItemServicesSum(item) { return (item.services || []).reduce((acc, s) => acc + getServiceSum(s), 0); }
 function getOrderServicesTotal(order) { return (order.order_items || []).reduce((acc, i) => acc + getItemServicesSum(i), 0); }
 function getOrderTotal(order) { return (order.order_items || []).reduce((acc, i) => acc + Number(i.sum || 0), 0) + getOrderServicesTotal(order); }
+function getDraftItemBaseTotal(item) {
+  if (!item) return 0;
+  return item.is_fixed_sum ? (Number(item.sum) || 0) : ((Number(item.qty) || 0) * (Number(item.price) || 0));
+}
 function getDraftItemTotal(item) {
-  const base = item.is_fixed_sum ? (Number(item.sum) || 0) : ((Number(item.qty) || 0) * (Number(item.price) || 0));
-  return base + getItemServicesSum(item);
+  return getDraftItemBaseTotal(item) + getItemServicesSum(item);
+}
+
+function canSeeCalcProfit() {
+  return !!(state.user && ['admin', 'boss', 'manager'].includes(state.user.role));
+}
+
+function formatCalcMoney(value) {
+  return (Number(value) || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+}
+
+function getItemCalcSnapshot(item) {
+  let s = item && item.calc_snapshot;
+  if (!s) return null;
+  if (typeof s === 'string') {
+    try { s = JSON.parse(s); } catch (e) { return null; }
+  }
+  if (typeof s !== 'object' || s === null) return null;
+  if (!Number.isFinite(Number(s.cost))) return null;
+  return s;
+}
+
+function isCalcSnapshotStale(item, snapshot = null) {
+  if (!item) return false;
+  const s = snapshot || getItemCalcSnapshot(item);
+  if (!s) return false;
+  const p = s.params || {};
+  if (String(item.format || '').trim() !== String(p.format || '')) return true;
+  if ((item.material_id || null) !== (p.materialId || null)) return true;
+  if (String(item.color || '') !== String(p.color || '')) return true;
+  if ((Number(item.qty) || 0) !== (Number(p.qty) || 0)) return true;
+  if ((Number(item.spent_sheets) || 0) !== (Number(s.sheetsTotal) || 0)) return true;
+  if ((Number(item.run_sheets) || 0) !== (Number(s.runSheets) || 0)) return true;
+  return false;
+}
+
+function getCalcProfitInfo(item) {
+  const s = getItemCalcSnapshot(item);
+  if (!s) return null;
+  const cost = Number(s.cost);
+  if (!Number.isFinite(cost)) return null;
+  const base = getDraftItemBaseTotal(item);
+  const profit = base - cost;
+  const margin = base > 0 ? (profit / base) * 100 : 0;
+  return { snapshot: s, cost, base, profit, margin, stale: isCalcSnapshotStale(item, s) };
+}
+
+function renderCalcProfitBlock(item, idx = null) {
+  const idAttr = idx !== null ? ` id="item-profit-${idx}"` : '';
+  const info = getCalcProfitInfo(item);
+  if (!info) {
+    return `<div${idAttr} class="item-tile-editor-note" style="margin:10px 0 0">Чтобы видеть себестоимость и прибыль, нажмите «Рассчитать тираж» → «Применить к позиции».</div>`;
+  }
+  const s = info.snapshot;
+  const servicesSum = getItemServicesSum(item);
+  let when = '';
+  if (s.calculatedAt) {
+    const dt = new Date(s.calculatedAt);
+    if (!isNaN(dt.getTime())) when = ' от ' + dt.toLocaleString('ru-RU');
+  }
+  const who = s.calculatedBy ? ' · ' + escapeHtml(s.calculatedBy) : '';
+  const profitColor = info.stale ? 'var(--warning)' : (info.profit < 0 ? 'var(--danger)' : 'var(--success)');
+  return `<div${idAttr} class="client-info-box calc-profit-box" style="margin:10px 0 0;">
+    <div class="pc-row"><span>Себестоимость печати</span><b>${formatCalcMoney(info.cost)} ₽</b></div>
+    <div class="pc-row"><span>Цена печати сейчас</span><b>${formatCalcMoney(info.base)} ₽</b></div>
+    <div class="pc-row"><span><b>Прибыль по печати</b>${info.stale ? ' · расчёт устарел' : ''}</span><b style="color:${profitColor}">${formatCalcMoney(info.profit)} ₽ · ${info.margin.toFixed(1)}%</b></div>
+    <div style="font-size:11px; color:var(--muted); line-height:1.4; margin-top:6px;">Бумага ${formatCalcMoney(s.paperCost)} ₽ + печать ${formatCalcMoney(s.printCost)} ₽. Снимок${when}${who}.</div>
+    ${servicesSum > 0 ? `<div style="font-size:11px; color:var(--warning); line-height:1.4; margin-top:4px;">Услуги: ${formatCalcMoney(servicesSum)} ₽ — показаны как цена клиенту; их себестоимость в прибыли по печати не учитывается.</div>` : ''}
+    ${info.stale ? '<div style="color:var(--warning); font-size:11px; line-height:1.4; margin-top:6px;"><b>Расчёт устарел:</b> тираж, формат, материал, цветность или листы изменились после применения. Нажмите «Рассчитать тираж» и «Применить к позиции» заново.</div>' : ''}
+  </div>`;
+}
+
+function updateCalcProfitBox(idx) {
+  if (!canSeeCalcProfit()) return;
+  const item = draftOrderItems[idx];
+  const el = document.getElementById('item-profit-' + idx);
+  if (!item || !el) return;
+  el.outerHTML = renderCalcProfitBlock(item, idx);
 }
 
 function getServiceBasisLabel(basis) {
@@ -4208,6 +4350,13 @@ async function checkRunSheetsColumn() {
   } catch (e) { runSheetsColumnEnabled = false; }
 }
 
+async function checkCalcSnapshotColumn() {
+  try {
+    const { error } = await db.from('order_items').select('calc_snapshot').limit(1);
+    calcSnapshotColumnEnabled = !error;
+  } catch (e) { calcSnapshotColumnEnabled = false; }
+}
+
 function updateServicesHint() {
   const hint = document.getElementById('orderServicesHint');
   if (!hint) return;
@@ -4263,6 +4412,7 @@ function updateItemService(idx, sIdx, field, val) {
   if (sumEl) sumEl.textContent = getServiceSum(s).toLocaleString('ru-RU') + ' ₽';
   const itemSumEl = document.getElementById('item-sum-' + idx);
   if (itemSumEl) itemSumEl.textContent = getDraftItemTotal(item).toLocaleString('ru-RU') + ' ₽';
+  updateCalcProfitBox(idx);
   calcTotal();
 }
 
@@ -4428,7 +4578,7 @@ async function saveOrder() {
     const itemsToInsert = draftOrderItems.map((item, index) => ({ 
       order_id: orderId, seq: index + 1, item_name: item.item_name.trim(), format: item.format || null, color: item.color || null, 
       material_id: item.material_id || null, material_manual: item.material_manual || null, qty: Number(item.qty) || 0, price: Number(item.price) || 0, 
-      spent_sheets: Number(item.spent_sheets) || 0, ...(runSheetsColumnEnabled === true ? { run_sheets: Number(item.run_sheets) || 0 } : {}), item_type: item.item_type || 'own', status: item.status || 'new',
+      spent_sheets: Number(item.spent_sheets) || 0, ...(runSheetsColumnEnabled === true ? { run_sheets: Number(item.run_sheets) || 0 } : {}), ...(calcSnapshotColumnEnabled === true ? { calc_snapshot: item.calc_snapshot || null } : {}), item_type: item.item_type || 'own', status: item.status || 'new',
       paper_deducted: item.paper_deducted || false, comment: item.comment || null, is_delivered: item.is_delivered || false, price_override: item.price_override || null,
       printer_name: item.printer_name || null,
       services: (item.services || []).filter(s => s.service_id || s.name).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0, calc_basis: s.calc_basis || 'manual', auto_qty: !!s.auto_qty }))
@@ -4448,7 +4598,7 @@ async function saveAsTemplate() {
   if (draftOrderItems.length === 0) return alert('Сначала добавьте позиции');
   for (let i = 0; i < draftOrderItems.length; i++) { if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`); }
   const name = prompt('Введите название шаблона:'); if (!name) return;
-const payload = draftOrderItems.map(i => ({ item_name: i.item_name, format: i.format, color: i.color, material_id: i.material_id, material_manual: i.material_manual, qty: i.qty, price: i.price, spent_sheets: i.spent_sheets, run_sheets: Number(i.run_sheets) || 0, item_type: i.item_type, status: 'new', paper_deducted: false, comment: i.comment || '', is_delivered: false })); 
+const payload = draftOrderItems.map(i => ({ item_name: i.item_name, format: i.format, color: i.color, material_id: i.material_id, material_manual: i.material_manual, qty: i.qty, price: i.price, spent_sheets: i.spent_sheets, run_sheets: Number(i.run_sheets) || 0, calc_snapshot: i.calc_snapshot || null, item_type: i.item_type, status: 'new', paper_deducted: false, comment: i.comment || '', is_delivered: false })); 
   const { error } = await db.from('order_templates').insert([{ name, payload }]);
   if (error) alert('Ошибка: ' + error.message); else alert('Шаблон сохранен!');
 }
