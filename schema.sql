@@ -1,8 +1,14 @@
 -- ============================================================
 -- Dynamic Print CRM — структура базы данных Supabase
--- Снимок структуры снят 14.12.2026.
+-- Снимок структуры актуален на 18.12.2026.
+-- Включает этапы: общие настройки расчёта тиража (print_calc_settings),
+-- цена листа у материала (materials.price_per_sheet) и базы автоматического
+-- количества услуг (services.calc_basis).
+-- Для уже работающей базы новые объекты добавляются отдельными миграциями:
+-- calc_settings.sql, material_prices.sql, service_calc_basis.sql.
 --
--- Только структура, без данных. Пользователи и пароли Supabase Auth
+-- Только структура и одна служебная строка настроек по умолчанию (id = 1).
+-- Пользовательских данных, пользователей и паролей Supabase Auth
 -- в этот файл не входят: это отдельный слой Supabase Auth.
 --
 -- Как использовать (только для восстановления в новый пустой проект):
@@ -85,7 +91,8 @@ create table public."materials" (
   "created_at" timestamp with time zone default now(),
   "legacy_id" text,
   "unit" text default 'лист'::text,
-  "grammage" text
+  "grammage" text,
+  "price_per_sheet" numeric
 );
 
 create table public."order_items" (
@@ -139,12 +146,28 @@ create table public."orders" (
   "services" jsonb default '[]'::jsonb
 );
 
+-- Общие настройки расчёта тиража (этап 18.12.2026).
+-- paper_price оставлена для совместимости и с версии v40 не используется:
+-- цена листа бумаги хранится в materials.price_per_sheet.
+create table public."print_calc_settings" (
+  "id" integer default 1 not null,
+  "sheet" text default '320x450'::text not null,
+  "gap" numeric default 2 not null,
+  "setup" numeric default 3 not null,
+  "paper_price" numeric default 0 not null,
+  "click_price" numeric default 0 not null,
+  "markup" numeric default 40 not null,
+  "updated_at" timestamp with time zone default now() not null,
+  "updated_by" text
+);
+
 create table public."services" (
   "id" uuid default gen_random_uuid() not null,
   "name" text not null,
   "price" numeric default 0,
   "unit" text default 'шт'::text,
-  "created_at" timestamp with time zone default timezone('utc'::text, now()) not null
+  "created_at" timestamp with time zone default timezone('utc'::text, now()) not null,
+  "calc_basis" text default 'manual'::text not null
 );
 
 create table public."staff" (
@@ -183,12 +206,21 @@ alter table public."logs" add constraint "logs_legacy_id_key" UNIQUE (legacy_id)
 alter table public."logs" add constraint "logs_pkey" PRIMARY KEY (id);
 alter table public."materials" add constraint "materials_legacy_id_key" UNIQUE (legacy_id);
 alter table public."materials" add constraint "materials_pkey" PRIMARY KEY (id);
+alter table public."materials" add constraint "materials_price_per_sheet_check" CHECK (((price_per_sheet IS NULL) OR (price_per_sheet >= (0)::numeric)));
 alter table public."order_items" add constraint "order_items_legacy_id_key" UNIQUE (legacy_id);
 alter table public."order_items" add constraint "order_items_pkey" PRIMARY KEY (id);
 alter table public."order_templates" add constraint "order_templates_pkey" PRIMARY KEY (id);
 alter table public."orders" add constraint "orders_legacy_id_key" UNIQUE (legacy_id);
 alter table public."orders" add constraint "orders_pkey" PRIMARY KEY (id);
+alter table public."print_calc_settings" add constraint "print_calc_settings_click_nonnegative" CHECK ((click_price >= (0)::numeric));
+alter table public."print_calc_settings" add constraint "print_calc_settings_gap_nonnegative" CHECK ((gap >= 0));
+alter table public."print_calc_settings" add constraint "print_calc_settings_markup_nonnegative" CHECK ((markup >= (0)::numeric));
+alter table public."print_calc_settings" add constraint "print_calc_settings_paper_nonnegative" CHECK ((paper_price >= (0)::numeric));
+alter table public."print_calc_settings" add constraint "print_calc_settings_pkey" PRIMARY KEY (id);
+alter table public."print_calc_settings" add constraint "print_calc_settings_setup_nonnegative" CHECK ((setup >= (0)::numeric));
+alter table public."print_calc_settings" add constraint "print_calc_settings_singleton" CHECK ((id = 1));
 alter table public."services" add constraint "services_pkey" PRIMARY KEY (id);
+alter table public."services" add constraint "services_calc_basis_check" CHECK ((calc_basis = ANY (ARRAY['manual'::text, 'per_item'::text, 'per_sheet'::text, 'per_click'::text])));
 alter table public."staff" add constraint "staff_email_key" UNIQUE (email);
 alter table public."staff" add constraint "staff_legacy_id_key" UNIQUE (legacy_id);
 alter table public."staff" add constraint "staff_name_key" UNIQUE (name);
@@ -242,6 +274,9 @@ grant delete, insert, references, select, trigger, truncate, update on table pub
 grant delete, insert, references, select, trigger, truncate, update on table public."order_templates" to "service_role";
 grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."orders" to "service_role";
+revoke all on table public."print_calc_settings" from public, anon;
+grant select, insert, update on table public."print_calc_settings" to "authenticated";
+grant all on table public."print_calc_settings" to "service_role";
 grant delete, insert, references, select, trigger, truncate, update on table public."services" to "authenticated";
 grant delete, insert, references, select, trigger, truncate, update on table public."services" to "service_role";
 grant delete, insert, references, select, trigger, truncate, update on table public."staff" to "authenticated";
@@ -589,12 +624,17 @@ $function$;
 -- Права на функции
 -- ============================================================
 
-grant execute on function public.create_employee(text,text,text,text) to public, "authenticated", "service_role";
-grant execute on function public.current_staff_role() to public, "authenticated", "service_role";
+revoke execute on function public.create_employee(text,text,text,text) from public, "anon";
+grant execute on function public.create_employee(text,text,text,text) to "authenticated", "service_role";
+revoke execute on function public.current_staff_role() from public, "anon";
+grant execute on function public.current_staff_role() to "authenticated", "service_role";
 grant execute on function public.deduct_paper_on_print() to public, "anon", "authenticated", "service_role";
-grant execute on function public.delete_employee(uuid) to public, "authenticated", "service_role";
-grant execute on function public.get_order_tracking(text) to public, "anon", "authenticated", "service_role";
-grant execute on function public.get_staff_directory() to public, "anon", "authenticated", "service_role";
+revoke execute on function public.delete_employee(uuid) from public, "anon";
+grant execute on function public.delete_employee(uuid) to "authenticated", "service_role";
+revoke execute on function public.get_order_tracking(text) from public;
+grant execute on function public.get_order_tracking(text) to "anon", "authenticated", "service_role";
+revoke execute on function public.get_staff_directory() from public;
+grant execute on function public.get_staff_directory() to "anon", "authenticated", "service_role";
 grant execute on function public.guard_production_order_item_update() to public;
 grant execute on function public.guard_production_order_update() to public;
 grant execute on function public.log_changes() to public, "anon", "authenticated", "service_role";
@@ -615,6 +655,7 @@ alter table public."materials" enable row level security;
 alter table public."order_items" enable row level security;
 alter table public."order_templates" enable row level security;
 alter table public."orders" enable row level security;
+alter table public."print_calc_settings" enable row level security;
 alter table public."services" enable row level security;
 alter table public."staff" enable row level security;
 alter table public."stock_logs" enable row level security;
@@ -656,6 +697,9 @@ create policy "orders insert manager+" on public."orders" as permissive for inse
 create policy "orders update staff" on public."orders" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
 create policy "read orders" on public."orders" as permissive for select to public using ((auth.uid() IS NOT NULL));
 create policy "staff only" on public."orders" as restrictive for all to "authenticated" using ((current_staff_role() IS NOT NULL)) with check ((current_staff_role() IS NOT NULL));
+create policy "print_calc_settings insert bosses" on public."print_calc_settings" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
+create policy "print_calc_settings select staff" on public."print_calc_settings" as permissive for select to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
+create policy "print_calc_settings update bosses" on public."print_calc_settings" as permissive for update to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text]))) with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text])));
 create policy "services delete manager+" on public."services" as permissive for delete to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
 create policy "services insert manager+" on public."services" as permissive for insert to "authenticated" with check ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text])));
 create policy "services select staff" on public."services" as permissive for select to "authenticated" using ((current_staff_role() = ANY (ARRAY['admin'::text, 'boss'::text, 'manager'::text, 'production'::text])));
@@ -678,5 +722,8 @@ create policy "staff only" on public."stock_logs" as restrictive for all to "aut
 
 CREATE TRIGGER trg_guard_production_order_item_update BEFORE UPDATE ON public.order_items FOR EACH ROW EXECUTE FUNCTION guard_production_order_item_update();
 CREATE TRIGGER trg_guard_production_order_update BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION guard_production_order_update();
+
+-- Служебная строка общих настроек расчёта тиража (значения по умолчанию).
+insert into public."print_calc_settings" ("id") values (1) on conflict ("id") do nothing;
 
 commit;
