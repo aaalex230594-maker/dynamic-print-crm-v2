@@ -1090,10 +1090,10 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <select id="serviceCalcBasis">
       <option value="manual">Вручную — менеджер указывает количество</option>
       <option value="per_item">За изделие — равно тиражу</option>
-      <option value="per_sheet">За печатный лист — листы с приладкой</option>
+      <option value="per_sheet">За печатный лист — чистовые листы тиража (без приладки)</option>
       <option value="per_click">За клик / сторону — листы × стороны печати</option>
     </select>
-    <div style="font-size:11px; color:var(--muted); margin-top:4px; line-height:1.4;">Например: скругление — за изделие; ламинация — за печатный лист или за клик для двусторонней. Количество подставляется как стартовое, менеджер может его поправить.</div>
+    <div style="font-size:11px; color:var(--muted); margin-top:4px; line-height:1.4;">Например: скругление — за изделие; ламинация — за печатный лист (без приладки) или за клик для двусторонней. Количество подставляется как стартовое, менеджер может его поправить.</div>
   </div>
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('serviceModal')">Отмена</button>
@@ -1115,6 +1115,7 @@ let draftOrderItems = [];
 let ordersServicesEnabled = null;
 let materialPricesEnabled = null;
 let serviceCalcBasisEnabled = null;
+let runSheetsColumnEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
 const TILE_MODE_KEY = 'dp_tiles_ui_v1';
@@ -1662,6 +1663,7 @@ async function handleLoginSuccess(email) {
   await checkOrdersServicesColumn();
   await checkMaterialPriceColumn();
   await checkServiceCalcBasisColumn();
+  await checkRunSheetsColumn();
   await loadAllData();
   applyOrdersView();
   initDraggableRefreshBtn();
@@ -3443,7 +3445,7 @@ function onClientSelectChange() {
 
 function addOrderItemBlock() {
   const newIdx = draftOrderItems.length;
-  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, sum: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false, is_fixed_sum: false, printer_name: null, services: [] });
+  draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, sum: 0, spent_sheets: 0, run_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false, is_fixed_sum: false, printer_name: null, services: [] });
   activeDraftItemPanel = { idx: newIdx, section: 'main' };
   renderDraftItems();
 }
@@ -3629,6 +3631,7 @@ function applyPrintCalc() {
   if (!item) return;
   item.qty = r.qty;
   item.spent_sheets = r.sheetsTotal;
+  item.run_sheets = r.sheets;
   item.is_fixed_sum = true;
   item.sum = r.price;
   item.price = r.qty > 0 ? (r.price / r.qty) : 0;
@@ -3824,15 +3827,20 @@ function renderDraftItemPanel(idx, section) {
         <button type="button" class="btn btn-sm btn-outline" onclick="addItemService(${idx})">+ Услуга</button>
       </div>
       ${servicesRows || '<div class="item-services-empty">Услуг нет — нажмите «+ Услуга», чтобы добавить.</div>'}
-      <div class="item-tile-editor-note" style="margin-bottom:0">Цена подставляется из справочника, но её можно изменить для этой позиции. Итог по позиции: ${getDraftItemTotal(item).toLocaleString('ru-RU')} ₽.${serviceCalcBasisEnabled === true ? '<br>Если у услуги задана база количества, при выборе она подставится автоматически. «За печатный лист» и «За клик» используют расход листов позиции: если он 0, сначала нажмите «Рассчитать тираж». Ручное изменение количества отключает авто для этой строки.' : ''}</div>
+      <div class="item-tile-editor-note" style="margin-bottom:0">Цена подставляется из справочника, но её можно изменить для этой позиции. Итог по позиции: ${getDraftItemTotal(item).toLocaleString('ru-RU')} ₽.${serviceCalcBasisEnabled === true ? '<br>Если у услуги задана база количества, при выборе она подставится автоматически. «За печатный лист» и «За клик» используют чистовые листы тиража без приладки; если там 0 — нажмите «Рассчитать тираж» или укажите листы вручную в плитке «Расход и комментарий». Ручное изменение количества отключает авто для этой строки.' : ''}</div>
     `;
   } else if (section === 'extra') {
     title = 'Расход и комментарий';
     body = `
       <div class="form-group">
-        <label style="font-size:11px;color:var(--muted)">Расход материала (0 — не списывать)</label>
+        <label style="font-size:11px;color:var(--muted)">Расход материала всего, листов (с приладкой; 0 — не списывать)</label>
         <input type="number" placeholder="0" value="${item.spent_sheets || 0}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" />
       </div>
+      ${runSheetsColumnEnabled === true ? `<div class="form-group">
+        <label style="font-size:11px;color:var(--muted)">Листов тиража без приладки (для услуг)</label>
+        <input type="number" min="0" placeholder="0" value="${item.run_sheets || 0}" oninput="updateDraftItem(${idx}, 'run_sheets', this.value)" />
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;line-height:1.35;">Чистовые листы тиража без приладки. Используются для авто-количества услуг «за печатный лист» и «за клик».</div>
+      </div>` : ''}
       <div class="form-group" style="margin-bottom:0">
         <label style="font-size:11px;color:var(--muted)">Комментарий к позиции</label>
         <textarea placeholder="Детали по этой позиции..." rows="2" oninput="this.style.height = '';this.style.height = this.scrollHeight + 'px'; updateDraftItem(${idx}, 'comment', this.value)">${escapeHtml(item.comment || '')}</textarea>
@@ -3911,8 +3919,12 @@ function renderDraftItemsTiles() {
       : 'Нажмите, чтобы добавить';
     const rawComment = item.comment ? String(item.comment).replace(/\s+/g, ' ').trim() : '';
     const commentPreview = rawComment.length > 48 ? rawComment.slice(0, 48) + '…' : rawComment;
+    const runSheets = Number(item.run_sheets) || 0;
     const extraValue = spent > 0 ? `${fmt(spent)} ${pluralRu(spent, 'лист', 'листа', 'листов')} к списанию` : 'Расход не задан';
-    const extraSub = commentPreview ? `Комментарий: ${commentPreview}` : 'Комментарий не задан';
+    const extraBits = [];
+    if (runSheetsColumnEnabled === true && runSheets > 0) extraBits.push(`листов тиража без приладки: ${fmt(runSheets)}`);
+    if (commentPreview) extraBits.push(`Комментарий: ${commentPreview}`);
+    const extraSub = extraBits.length ? extraBits.join(' · ') : 'Комментарий не задан';
 
     let nextSection = null;
     if (!name || !format || !(qty > 0)) nextSection = 'main';
@@ -4055,10 +4067,11 @@ function renderDraftItemsClassic() {
           <button type="button" class="btn btn-sm btn-outline" onclick="addItemService(${idx})">+ Услуга</button>
         </div>
   ${servicesRows || '<div class="item-services-empty">Услуг нет</div>'}
-  ${serviceCalcBasisEnabled === true ? '<div class="item-services-empty" style="font-size:11px;line-height:1.4;margin:2px 0 6px">Авто-количество: выберите услугу с базой «за изделие», «за печатный лист» или «за клик / сторону». Ручное изменение количества отключает авто для этой строки.</div>' : ''}
+  ${serviceCalcBasisEnabled === true ? '<div class="item-services-empty" style="font-size:11px;line-height:1.4;margin:2px 0 6px">Авто-количество: «за печатный лист» и «за клик» используют чистовые листы тиража без приладки. Ручное изменение количества отключает авто для этой строки.</div>' : ''}
   </div>
-      <div class="row-2" style="margin-bottom:8px">
-        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Расход материала (0 - не списывать)</label><input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /></div>
+      <div class="${runSheetsColumnEnabled === true ? 'row-3' : 'row-2'}" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Расход материала всего, листов (с приладкой; 0 — не списывать)</label><input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /></div>
+        ${runSheetsColumnEnabled === true ? `<div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Листов тиража без приладки (для услуг)</label><input type="number" min="0" placeholder="0" value="${item.run_sheets || 0}" oninput="updateDraftItem(${idx}, 'run_sheets', this.value)" /></div>` : ''}
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Итоговая сумма позиции</label><div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">${currentSum.toLocaleString('ru-RU')} ₽</div></div>
       </div>
       <div style="margin-bottom:8px">
@@ -4072,7 +4085,7 @@ function renderDraftItemsClassic() {
 }
 
 function updateDraftItem(idx, field, val) {
-  if (['qty', 'price', 'spent_sheets', 'sum'].includes(field)) val = Number(val) || 0;
+  if (['qty', 'price', 'spent_sheets', 'run_sheets', 'sum'].includes(field)) val = Number(val) || 0;
   draftOrderItems[idx][field] = val;
   if (field === 'material_id') { draftOrderItems[idx].material_manual = ''; renderDraftItems(); return; }
   if (field === 'is_delivered' || field === 'item_type') { 
@@ -4088,7 +4101,7 @@ function updateDraftItem(idx, field, val) {
     renderDraftItems(); return;
   }
   const item = draftOrderItems[idx];
-  if (['qty', 'spent_sheets', 'color'].includes(field)) refreshAutoServiceQuantities(item, idx);
+  if (['qty', 'spent_sheets', 'run_sheets', 'color'].includes(field)) refreshAutoServiceQuantities(item, idx);
   if (item.is_fixed_sum) { item.price = item.qty > 0 ? Number(((item.sum || 0) / item.qty).toFixed(2)) : 0; }
   else { item.sum = (item.qty || 0) * (item.price || 0); }
   const sumEl = document.getElementById(`item-sum-${idx}`);
@@ -4117,7 +4130,7 @@ function getDraftItemTotal(item) {
 function getServiceBasisLabel(basis) {
   switch (basis) {
     case 'per_item': return 'За изделие (тираж)';
-    case 'per_sheet': return 'За печатный лист';
+    case 'per_sheet': return 'За печатный лист (без приладки)';
     case 'per_click': return 'За клик / сторону';
     default: return 'Вручную';
   }
@@ -4130,12 +4143,20 @@ function getItemSideCount(item) {
   return 0;
 }
 
+function getItemRunSheets(item) {
+  if (!item) return 0;
+  // После миграции run_sheets — чистовые листы тиража без приладки.
+  // До миграции вынужденно работает прежнее поведение (spent_sheets).
+  if (runSheetsColumnEnabled === true) return Math.max(0, Number(item.run_sheets) || 0);
+  return Math.max(0, Number(item.spent_sheets) || 0);
+}
+
 function getServiceQuantityForItem(basis, item) {
   if (!item) return null;
   switch (basis) {
     case 'per_item': return Math.max(0, Number(item.qty) || 0);
-    case 'per_sheet': return Math.max(0, Number(item.spent_sheets) || 0);
-    case 'per_click': return Math.max(0, Number(item.spent_sheets) || 0) * getItemSideCount(item);
+    case 'per_sheet': return getItemRunSheets(item);
+    case 'per_click': return getItemRunSheets(item) * getItemSideCount(item);
     default: return null;
   }
 }
@@ -4178,6 +4199,13 @@ async function checkServiceCalcBasisColumn() {
     const { error } = await db.from('services').select('calc_basis').limit(1);
     serviceCalcBasisEnabled = !error;
   } catch (e) { serviceCalcBasisEnabled = false; }
+}
+
+async function checkRunSheetsColumn() {
+  try {
+    const { error } = await db.from('order_items').select('run_sheets').limit(1);
+    runSheetsColumnEnabled = !error;
+  } catch (e) { runSheetsColumnEnabled = false; }
 }
 
 function updateServicesHint() {
@@ -4400,7 +4428,7 @@ async function saveOrder() {
     const itemsToInsert = draftOrderItems.map((item, index) => ({ 
       order_id: orderId, seq: index + 1, item_name: item.item_name.trim(), format: item.format || null, color: item.color || null, 
       material_id: item.material_id || null, material_manual: item.material_manual || null, qty: Number(item.qty) || 0, price: Number(item.price) || 0, 
-      spent_sheets: Number(item.spent_sheets) || 0, item_type: item.item_type || 'own', status: item.status || 'new',
+      spent_sheets: Number(item.spent_sheets) || 0, ...(runSheetsColumnEnabled === true ? { run_sheets: Number(item.run_sheets) || 0 } : {}), item_type: item.item_type || 'own', status: item.status || 'new',
       paper_deducted: item.paper_deducted || false, comment: item.comment || null, is_delivered: item.is_delivered || false, price_override: item.price_override || null,
       printer_name: item.printer_name || null,
       services: (item.services || []).filter(s => s.service_id || s.name).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0, calc_basis: s.calc_basis || 'manual', auto_qty: !!s.auto_qty }))
@@ -4420,7 +4448,7 @@ async function saveAsTemplate() {
   if (draftOrderItems.length === 0) return alert('Сначала добавьте позиции');
   for (let i = 0; i < draftOrderItems.length; i++) { if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`); }
   const name = prompt('Введите название шаблона:'); if (!name) return;
-  const payload = draftOrderItems.map(i => ({ item_name: i.item_name, format: i.format, color: i.color, material_id: i.material_id, material_manual: i.material_manual, qty: i.qty, price: i.price, spent_sheets: i.spent_sheets, item_type: i.item_type, status: 'new', paper_deducted: false, comment: i.comment || '', is_delivered: false })); 
+const payload = draftOrderItems.map(i => ({ item_name: i.item_name, format: i.format, color: i.color, material_id: i.material_id, material_manual: i.material_manual, qty: i.qty, price: i.price, spent_sheets: i.spent_sheets, run_sheets: Number(i.run_sheets) || 0, item_type: i.item_type, status: 'new', paper_deducted: false, comment: i.comment || '', is_delivered: false })); 
   const { error } = await db.from('order_templates').insert([{ name, payload }]);
   if (error) alert('Ошибка: ' + error.message); else alert('Шаблон сохранен!');
 }
