@@ -4,8 +4,10 @@
 -- Включает этапы: общие настройки расчёта тиража (print_calc_settings),
 -- цена листа у материала (materials.price_per_sheet) и базы автоматического
 -- количества услуг (services.calc_basis, чистовые листы order_items.run_sheets).
+-- Также включает снимок расчёта позиции order_items.calc_snapshot.
 -- Для уже работающей базы новые объекты добавляются отдельными миграциями:
--- calc_settings.sql, material_prices.sql, service_calc_basis.sql, run_sheets.sql.
+-- calc_settings.sql, material_prices.sql, service_calc_basis.sql, run_sheets.sql,
+-- calc_snapshot.sql.
 --
 -- Только структура и одна служебная строка настроек по умолчанию (id = 1).
 -- Пользовательских данных, пользователей и паролей Supabase Auth
@@ -109,6 +111,7 @@ create table public."order_items" (
   "sum" numeric generated always as (((qty)::numeric * price)) stored,
   "spent_sheets" integer default 0 not null,
   "run_sheets" integer,
+  "calc_snapshot" jsonb,
   "paper_deducted" boolean default false not null,
   "item_type" text default 'own'::text not null,
   "status" text default 'new'::text not null,
