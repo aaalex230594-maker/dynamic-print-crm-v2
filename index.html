@@ -283,6 +283,54 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   .orders-table .pay-mini { display: inline; }
   .orders-table .col-paid { text-align: center; }
 }
+
+/* ===== Плиточный вид (пилот): быстрый расчёт услуг и позиции заказа ===== */
+.tiles-hint { font-size: 11px; color: var(--muted); margin: -2px 0 10px; line-height: 1.4; }
+.calc-tile-catalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+@media (min-width: 720px) { .calc-tile-catalog { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.calc-service-tile { appearance: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 10px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); cursor: pointer; font-family: inherit; text-align: left; min-height: 64px; transition: border-color .2s, background .2s, box-shadow .2s; }
+.calc-service-tile:hover { border-color: var(--primary); background: var(--nav-active-bg); }
+.calc-service-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.calc-service-tile.is-added { border-color: var(--success); box-shadow: inset 0 0 0 1px var(--success); }
+.calc-service-tile-name { display: block; width: 100%; font-size: 13px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.calc-service-tile-price { display: block; font-size: 12px; font-weight: 700; color: var(--primary); line-height: 1.35; }
+.calc-service-tile-unit { color: var(--muted); font-weight: 500; }
+.calc-service-tile-state { display: none; font-size: 10px; font-weight: 800; color: var(--success); text-transform: uppercase; letter-spacing: .3px; margin-top: 2px; }
+.calc-service-tile.is-added .calc-service-tile-state { display: inline; }
+.calc-selected-title { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; margin: 0 0 8px; }
+.calc-item-tile { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin-bottom: 8px; }
+.calc-item-tile-info { flex: 1 1 170px; min-width: 0; }
+.calc-item-tile-name { font-size: 14px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.calc-item-tile-meta { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+.calc-qty { display: flex; align-items: center; flex-shrink: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg); overflow: hidden; }
+.calc-qty button { width: 34px; height: 38px; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 19px; line-height: 1; cursor: pointer; }
+.calc-qty button:hover { background: var(--nav-active-bg); color: var(--primary); }
+.calc-qty input { width: 62px; height: 38px; padding: 4px; margin: 0; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); border-radius: 0; text-align: center; font-size: 14px; font-weight: 700; background: transparent; appearance: textfield; -moz-appearance: textfield; }
+.calc-qty input::-webkit-outer-spin-button, .calc-qty input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.calc-item-tile-total { min-width: 88px; flex-shrink: 0; text-align: right; font-size: 14px; font-weight: 800; color: var(--primary); white-space: nowrap; }
+.calc-item-tile-remove { width: 36px; height: 36px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--danger); cursor: pointer; font-size: 15px; line-height: 1; }
+.calc-item-tile-remove:hover { border-color: var(--danger); }
+
+.item-tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+@media (min-width: 720px) { .item-tile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.item-tile { appearance: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 10px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); cursor: pointer; font-family: inherit; text-align: left; min-height: 74px; transition: border-color .2s, box-shadow .2s, background .2s, transform .1s; }
+.item-tile:hover { border-color: var(--primary); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+.item-tile:active { transform: scale(.995); }
+.item-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.item-tile-wide { grid-column: span 2; }
+.item-tile-label { display: block; width: 100%; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .35px; color: var(--muted); }
+.item-tile-value { display: block; width: 100%; font-size: 14px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; word-break: break-word; }
+.item-tile-sub { display: block; width: 100%; font-size: 11px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.item-tile.tile-next { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220, 38, 38, .14); }
+.item-tile.tile-open { border-color: var(--primary); background: var(--nav-active-bg); }
+.item-tile.tile-open .item-tile-label { color: var(--primary); }
+.item-tile-editor { margin: 0 0 10px; padding: 12px; border: 1px solid var(--primary); border-radius: 10px; background: var(--card); }
+.item-tile-editor-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.item-tile-editor-title { font-size: 11px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: .3px; }
+.item-tile-editor-note { font-size: 12px; color: var(--muted); line-height: 1.4; margin: 4px 0 10px; }
+.item-tile-editor-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+.item-tile-check { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--text); margin-top: 8px; background: rgba(127, 127, 127, .08); padding: 8px; border-radius: 8px; }
+.item-tile-check input { width: 16px; height: 16px; margin: 0; flex-shrink: 0; }
 </style>
 </head>
 <body>
@@ -455,7 +503,10 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 
   <section id="tab-calc" class="hidden">
     <div class="card">
-      <h3 style="margin-top:0">Список услуг</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <h3 style="margin:0">Список услуг</h3>
+        <button type="button" class="btn btn-sm btn-outline" data-tiles-toggle onclick="toggleTileMode()">Вернуть старый вид</button>
+      </div>
       <p style="font-size:12px;color:var(--muted); margin-top:-8px;">Эти услуги подставляются в заказ — в блок «Услуги» под позициями.</p>
       
       <div style="margin-bottom:16px;">
@@ -469,8 +520,10 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 
       <h4 style="margin:0 0 8px;">Быстрый расчёт</h4>
       <p style="font-size:12px;color:var(--muted); margin-bottom:12px;">Выберите услуги и укажите количество, чтобы посчитать стоимость.</p>
+      <input type="text" id="calcSearch" placeholder="Поиск услуги для расчёта..." oninput="renderCalcTiles()" style="margin-bottom:10px;" />
+      <div id="calcTilesCatalog"></div>
       <div id="calcItems" style="margin-bottom:16px;"></div>
-      <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addCalcItem()">+ Добавить строку расчета</button>
+      <button class="btn btn-outline btn-sm" id="btnAddCalcRow" style="width:100%;margin-bottom:16px" onclick="addCalcItem()">+ Добавить строку расчета</button>
 
       <div class="stock-box" style="margin-bottom:16px; background:var(--bg); padding:12px; border-radius:10px; display:flex; justify-content:space-between; font-weight:bold; font-size:18px;">
         <span>Итого:</span> <span id="calcTotalSum">0 ₽</span>
@@ -805,7 +858,11 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <select id="ordManagerSelect"></select>
   </div>
 
-  <div style="margin: 16px 0 8px; font-weight:700; font-size:16px;">Позиции заказа</div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 8px;">
+    <span style="font-weight:700; font-size:16px;">Позиции заказа</span>
+    <button type="button" class="btn btn-sm btn-outline" data-tiles-toggle onclick="toggleTileMode()">Вернуть старый вид</button>
+  </div>
+  <div id="tilesOrderHint" class="tiles-hint hidden">Нажмите на плитку, чтобы изменить параметр. Красная рамка подсказывает, что заполнить следующим.</div>
   <div id="orderItemsContainer"></div>
   <button class="btn btn-outline btn-sm" style="width:100%;margin-bottom:16px" onclick="addOrderItemBlock()">+ Добавить позицию</button>
   <div id="orderServicesHint" class="hidden" style="font-size:12px; color:var(--danger); margin:-8px 0 12px; line-height:1.4;"></div>
@@ -1011,6 +1068,8 @@ let draftOrderItems = [];
 let ordersServicesEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
+const TILE_MODE_KEY = 'dp_tiles_ui_v1';
+let activeDraftItemPanel = null;
 let pendingPrintItemId = null;
 let pendingPrintOrderId = null;
 let activeOrderCardModalId = null;
@@ -2065,7 +2124,121 @@ function renderServicesList() {
   </table></div>`;
 }
 
+function tileModeEnabled() {
+  try { return localStorage.getItem(TILE_MODE_KEY) !== 'classic'; } catch (e) { return true; }
+}
+
+function pluralRu(value, one, few, many) {
+  const n = Math.abs(Number(value) || 0);
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 14) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+}
+
+function syncTileModeButtons() {
+  const tiles = tileModeEnabled();
+  document.querySelectorAll('[data-tiles-toggle]').forEach(btn => {
+    btn.textContent = tiles ? 'Вернуть старый вид' : 'Попробовать плитки';
+    btn.title = tiles ? 'Временно вернуть прежний вид без перезагрузки' : 'Включить плиточный вид';
+  });
+  const hint = document.getElementById('tilesOrderHint');
+  if (hint) hint.classList.toggle('hidden', !tiles);
+}
+
+function toggleTileMode() {
+  const next = !tileModeEnabled();
+  try { localStorage.setItem(TILE_MODE_KEY, next ? 'tiles' : 'classic'); } catch (e) {}
+  activeDraftItemPanel = null;
+  syncTileModeButtons();
+  renderCalc();
+  const orderModal = document.getElementById('orderModal');
+  if (orderModal && orderModal.classList.contains('open')) {
+    renderDraftItems();
+    applyProductionReadonly();
+  }
+}
+
 function renderCalc() {
+  const tiles = tileModeEnabled();
+  const catalog = document.getElementById('calcTilesCatalog');
+  const search = document.getElementById('calcSearch');
+  const addBtn = document.getElementById('btnAddCalcRow');
+  if (catalog) catalog.classList.toggle('hidden', !tiles);
+  if (search) search.classList.toggle('hidden', !tiles);
+  if (addBtn) addBtn.classList.toggle('hidden', tiles);
+  if (tiles) renderCalcTiles(); else renderCalcClassic();
+}
+
+function renderCalcTiles() {
+  if (!tileModeEnabled()) return;
+  const catalog = document.getElementById('calcTilesCatalog');
+  const container = document.getElementById('calcItems');
+  if (!catalog || !container) return;
+  const searchEl = document.getElementById('calcSearch');
+  const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
+  const list = q ? state.services.filter(s => (s.name || '').toLowerCase().includes(q) || (s.unit || '').toLowerCase().includes(q)) : state.services;
+  if (!state.services.length) {
+    catalog.innerHTML = '<div class="empty" style="padding:10px; grid-column:1/-1;">Справочник пуст — добавьте услугу выше.</div>';
+  } else if (!list.length) {
+    catalog.innerHTML = '<div class="empty" style="padding:10px; grid-column:1/-1;">Ничего не найдено</div>';
+  } else {
+    catalog.innerHTML = list.map(s => {
+      const added = calcItems.some(i => i.service_id === s.id);
+      const price = Number(s.price) || 0;
+      return `<button type="button" class="calc-service-tile${added ? ' is-added' : ''}" onclick="addCalcService('${s.id}')" title="Нажмите, чтобы добавить услугу в расчёт">
+        <span class="calc-service-tile-name">${escapeHtml(s.name || 'Без названия')}</span>
+        <span class="calc-service-tile-price">${price.toLocaleString('ru-RU')} ₽ <span class="calc-service-tile-unit">/ ${escapeHtml(s.unit || 'шт')}</span></span>
+        <span class="calc-service-tile-state">✓ В расчёте — добавить ещё</span>
+      </button>`;
+    }).join('');
+  }
+  if (!calcItems.length) {
+    container.innerHTML = '<div class="empty" style="padding:16px 10px;">Нажмите на плитку услуги выше, чтобы добавить её в расчёт.</div>';
+  } else {
+    container.innerHTML = '<div class="calc-selected-title">Выбранные услуги</div>' + calcItems.map((item, idx) => {
+      const srv = state.services.find(s => s.id === item.service_id);
+      const name = srv ? srv.name : 'Услуга не выбрана';
+      const unit = srv ? (srv.unit || 'шт') : '—';
+      const price = srv ? Number(srv.price) || 0 : 0;
+      const qty = Number(item.qty) || 0;
+      return `<div class="calc-item-tile">
+        <div class="calc-item-tile-info">
+          <div class="calc-item-tile-name">${escapeHtml(name)}</div>
+          <div class="calc-item-tile-meta">${price.toLocaleString('ru-RU')} ₽ / ${escapeHtml(unit)}</div>
+        </div>
+        <div class="calc-qty" aria-label="Количество: ${escapeHtml(name)}">
+          <button type="button" aria-label="Уменьшить количество" onclick="changeCalcQty(${idx}, -1)">−</button>
+          <input type="number" min="0" step="any" value="${qty}" oninput="updateCalcItem(${idx}, 'qty', this.value)" />
+          <button type="button" aria-label="Увеличить количество" onclick="changeCalcQty(${idx}, 1)">+</button>
+        </div>
+        <div class="calc-item-tile-total" id="calc-sum-${idx}">${(qty * price).toLocaleString('ru-RU')} ₽</div>
+        <button type="button" class="calc-item-tile-remove" aria-label="Убрать услугу" title="Убрать услугу" onclick="removeCalcItem(${idx})">✕</button>
+      </div>`;
+    }).join('');
+  }
+  calcTotalSum();
+}
+
+function addCalcService(serviceId) {
+  const srv = state.services.find(s => s.id === serviceId);
+  if (!srv) return;
+  const existing = calcItems.find(i => i.service_id === serviceId);
+  if (existing) existing.qty = (Number(existing.qty) || 0) + 1;
+  else calcItems.push({ service_id: serviceId, qty: 1 });
+  renderCalc();
+}
+
+function changeCalcQty(idx, delta) {
+  const item = calcItems[idx];
+  if (!item) return;
+  item.qty = Math.max(0, (Number(item.qty) || 0) + delta);
+  renderCalc();
+}
+
+function renderCalcClassic() {
   const container = document.getElementById('calcItems');
   if (!container) return;
   if (calcItems.length === 0) { container.innerHTML = '<div class="empty">Добавьте строки для расчета</div>'; } 
@@ -2946,6 +3119,7 @@ async function executeChangeItemStatus(itemId, orderId, newStatus, printerName =
 }
 
 function openOrderModal(id = null) {
+  activeDraftItemPanel = null;
   document.getElementById('editOrderId').value = id || '';
   document.getElementById('orderModalTitle').textContent = id ? 'Редактировать заказ' : 'Новый заказ';
   const datalist = document.getElementById('clientsDatalist');
@@ -2995,6 +3169,7 @@ function openOrderModal(id = null) {
 
 async function copyOrder(id) {
   const o = state.orders.find(x => x.id === id); if (!o) return;
+  activeDraftItemPanel = null;
   document.getElementById('editOrderId').value = '';
   document.getElementById('orderModalTitle').textContent = 'Копия заказа (Новый)';
   document.getElementById('ordNumber').value = getNextOrderNumber();
@@ -3046,7 +3221,9 @@ function onClientSelectChange() {
 }
 
 function addOrderItemBlock() {
+  const newIdx = draftOrderItems.length;
   draftOrderItems.push({ tempId: Date.now() + Math.random(), item_name: '', format: '', color: '4+4', material_id: '', material_manual: '', qty: 0, price: 0, sum: 0, spent_sheets: 0, item_type: 'own', status: 'new', paper_deducted: false, comment: '', is_delivered: false, is_fixed_sum: false, printer_name: null, services: [] });
+  activeDraftItemPanel = { idx: newIdx, section: 'main' };
   renderDraftItems();
 }
 
@@ -3217,6 +3394,7 @@ function applyPrintCalc() {
   closeModal('printCalcModal');
   printCalcIndex = null;
   printCalcResult = null;
+  activeDraftItemPanel = null;
   renderDraftItems();
 }
 
@@ -3302,6 +3480,243 @@ function renderDraftSuggestions() {
 }
 
 function renderDraftItems() {
+  if (!tileModeEnabled()) { renderDraftItemsClassic(); return; }
+  renderDraftItemsTiles();
+}
+
+function toggleDraftItemPanel(idx, section) {
+  if (activeDraftItemPanel && activeDraftItemPanel.idx === idx && activeDraftItemPanel.section === section) activeDraftItemPanel = null;
+  else activeDraftItemPanel = { idx, section };
+  renderDraftItems();
+}
+
+function closeDraftItemPanel() {
+  activeDraftItemPanel = null;
+  renderDraftItems();
+}
+
+function renderDraftItemPanel(idx, section) {
+  const item = draftOrderItems[idx];
+  if (!item) return '';
+  const isFixed = !!item.is_fixed_sum;
+  const selectedMat = item.material_id ? (state.materials.find(m => m.id === item.material_id) || null) : null;
+  const itemServices = item.services || [];
+  let title = '';
+  let body = '';
+
+  if (section === 'main') {
+    title = 'Изделие и параметры';
+    body = `
+      <div class="row-2" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Изделие</label><input type="text" id="tileItemNameInput" list="itemNamesList" placeholder="Визитки" value="${escapeHtml(item.item_name || '')}" oninput="updateDraftItem(${idx}, 'item_name', this.value)" /></div>
+        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Формат</label><input type="text" id="tileItemFormatInput" list="formatsList" placeholder="A4, 90x50" value="${escapeHtml(item.format || '')}" oninput="updateDraftItem(${idx}, 'format', this.value)" /></div>
+      </div>
+      <div class="row-2" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Тираж, шт</label><input type="number" id="tileItemQtyInput" placeholder="0" value="${item.qty || 0}" oninput="updateDraftItem(${idx}, 'qty', this.value)" /></div>
+        <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Цветность</label>
+          <select onchange="updateDraftItem(${idx}, 'color', this.value)">
+            <option value="4+4" ${item.color === '4+4' || !item.color ? 'selected' : ''}>4+4</option>
+            <option value="4+0" ${item.color === '4+0' ? 'selected' : ''}>4+0</option>
+            <option value="0+0" ${item.color === '0+0' ? 'selected' : ''}>0+0</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Тип</label>
+        <select onchange="updateDraftItem(${idx}, 'item_type', this.value)">
+          <option value="own" ${item.item_type === 'own' || !item.item_type ? 'selected' : ''}>Своё производство</option>
+          <option value="sub" ${item.item_type === 'sub' ? 'selected' : ''}>Переразмещение</option>
+        </select>
+      </div>
+      ${item.item_type === 'sub' ? `<label class="item-tile-check"><input type="checkbox" ${item.is_delivered ? 'checked' : ''} onchange="updateDraftItem(${idx}, 'is_delivered', this.checked)" /><b>Привезли заказ (Переразмещение)</b></label>` : ''}
+    `;
+  } else if (section === 'material') {
+    title = 'Материал';
+    body = `
+      <div class="form-group">
+        <label style="font-size:11px;color:var(--muted)">Материал из справочника</label>
+        <button type="button" class="mat-picker-btn" onclick="openMaterialPicker(${idx})">
+          <span class="mat-picker-name">${selectedMat ? escapeHtml(selectedMat.name) : 'Не выбран — выбрать со склада'}</span>
+          <span class="mat-picker-icon">🔍</span>
+        </button>
+      </div>
+      ${selectedMat ? `<div class="item-tile-editor-note">${escapeHtml(selectedMat.category || 'Материал')} · остаток ${(Number(selectedMat.qty) || 0).toLocaleString('ru-RU')} ${escapeHtml(selectedMat.unit || 'лист')}</div>` : ''}
+      ${!item.material_id ? `<div class="form-group"><label style="font-size:11px;color:var(--muted)">Или введите материал вручную</label><input type="text" placeholder="Например: мелованная 150 г" value="${escapeHtml(item.material_manual || '')}" oninput="updateDraftItem(${idx}, 'material_manual', this.value)" /></div>` : `<div class="item-tile-editor-note">Чтобы очистить выбор или выбрать другой материал, нажмите на кнопку выше.</div>`}
+    `;
+  } else if (section === 'price') {
+    title = 'Цена и сумма';
+    body = `
+      <div class="row-2" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">${isFixed ? 'Итоговая сумма позиции, ₽' : 'Цена за штуку, ₽'}</label>
+          ${isFixed ? `<input type="number" placeholder="Итоговая сумма (₽)" value="${Number(item.sum) > 0 ? item.sum : ''}" oninput="updateDraftItem(${idx}, 'sum', this.value)" />` : `<input type="number" placeholder="Цена за шт (₽)" value="${Number(item.price) > 0 ? item.price : ''}" oninput="updateDraftItem(${idx}, 'price', this.value)" />`}
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:11px;color:var(--muted)">Итог по позиции</label>
+          <div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">${getDraftItemTotal(item).toLocaleString('ru-RU')} ₽</div>
+        </div>
+      </div>
+      <label class="item-tile-check"><input type="checkbox" ${isFixed ? 'checked' : ''} onchange="updateDraftItem(${idx}, 'is_fixed_sum', this.checked)" /><span><b>Фиксированная сумма</b> — когда важна итоговая цена, а не цена за штуку</span></label>
+    `;
+  } else if (section === 'services') {
+    title = 'Услуги позиции';
+    const svcOptions = (sel) => '<option value="">-- Услуга --</option>' + state.services.map(srv => `<option value="${srv.id}" ${srv.id === sel ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(srv.unit || '')})</option>`).join('');
+    const servicesRows = itemServices.map((s, sIdx) => `<div class="item-service-row">
+      <select onchange="updateItemService(${idx}, ${sIdx}, 'service_id', this.value)">${svcOptions(s.service_id)}</select>
+      <input type="number" placeholder="Кол-во" value="${Number(s.qty) > 0 ? s.qty : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'qty', this.value)" />
+      <input type="number" placeholder="Цена" value="${Number(s.price) > 0 ? s.price : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'price', this.value)" />
+      <span class="item-service-sum" id="isvc-sum-${idx}-${sIdx}">${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>
+      <button type="button" class="btn btn-sm btn-outline" style="color:var(--danger); padding:2px 6px" onclick="removeItemService(${idx}, ${sIdx})">✕</button>
+    </div>`).join('');
+    body = `
+      <div class="item-services-head">
+        <span>Добавленные услуги</span>
+        <button type="button" class="btn btn-sm btn-outline" onclick="addItemService(${idx})">+ Услуга</button>
+      </div>
+      ${servicesRows || '<div class="item-services-empty">Услуг нет — нажмите «+ Услуга», чтобы добавить.</div>'}
+      <div class="item-tile-editor-note" style="margin-bottom:0">Цена подставляется из справочника, но её можно изменить для этой позиции. Итог по позиции: ${getDraftItemTotal(item).toLocaleString('ru-RU')} ₽.</div>
+    `;
+  } else if (section === 'extra') {
+    title = 'Расход и комментарий';
+    body = `
+      <div class="form-group">
+        <label style="font-size:11px;color:var(--muted)">Расход материала (0 — не списывать)</label>
+        <input type="number" placeholder="0" value="${item.spent_sheets || 0}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" />
+      </div>
+      <div class="form-group" style="margin-bottom:0">
+        <label style="font-size:11px;color:var(--muted)">Комментарий к позиции</label>
+        <textarea placeholder="Детали по этой позиции..." rows="2" oninput="this.style.height = '';this.style.height = this.scrollHeight + 'px'; updateDraftItem(${idx}, 'comment', this.value)">${escapeHtml(item.comment || '')}</textarea>
+      </div>
+    `;
+  } else {
+    return '';
+  }
+
+  return `<div class="item-tile-editor" data-section="${section}">
+    <div class="item-tile-editor-head">
+      <span class="item-tile-editor-title">${title}</span>
+      <button type="button" class="btn btn-sm btn-outline" onclick="closeDraftItemPanel()">Готово</button>
+    </div>
+    ${body}
+  </div>`;
+}
+
+function renderDraftItemsTiles() {
+  const container = document.getElementById('orderItemsContainer');
+  if (!container) return;
+  const isBoss = ['admin', 'boss'].includes(state.user.role);
+  const isManager = state.user.role === 'manager';
+  const isProd = state.user.role === 'production';
+
+  let allowedStatuses = [];
+  if (isBoss) allowedStatuses = ['new', 'in_queue', 'in_work', 'post', 'ready', 'issued', 'stop'];
+  else if (isManager) allowedStatuses = ['new', 'in_queue', 'ready', 'issued', 'stop'];
+  else if (isProd) allowedStatuses = ['in_work', 'post', 'ready', 'issued', 'stop'];
+
+  if (!draftOrderItems.length) {
+    container.innerHTML = '<div class="empty" style="padding:18px 10px">Добавьте позицию заказа</div>';
+    calcTotal();
+    return;
+  }
+
+  const fmt = (v) => (Number(v) || 0).toLocaleString('ru-RU');
+
+  container.innerHTML = draftOrderItems.map((item, idx) => {
+    const selectedMat = item.material_id ? (state.materials.find(m => m.id === item.material_id) || null) : null;
+    const manualMat = !selectedMat && item.material_manual ? String(item.material_manual).trim() : '';
+    const matLabel = selectedMat ? selectedMat.name : (manualMat || 'Не выбран');
+    const matSub = selectedMat
+      ? `${selectedMat.category || 'Материал'} · остаток ${fmt(selectedMat.qty)} ${selectedMat.unit || 'лист'}`
+      : (manualMat ? 'Введён вручную' : 'Нажмите, чтобы выбрать');
+
+    let stOptions = '';
+    Object.entries(stTranslate).forEach(([k, v]) => {
+      let disabled = !allowedStatuses.includes(k);
+      if (item.item_type === 'sub') {
+        if (k === 'in_work') disabled = true;
+        if (!item.is_delivered && ['post', 'ready', 'issued'].includes(k)) disabled = true;
+      }
+      stOptions += `<option value="${k}" ${k === item.status ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${v}</option>`;
+    });
+
+    const isFixed = !!item.is_fixed_sum;
+    const qty = Number(item.qty) || 0;
+    const price = Number(item.price) || 0;
+    const sum = Number(item.sum) || 0;
+    const itemServices = Array.isArray(item.services) ? item.services : [];
+    const svcSum = getItemServicesSum(item);
+    const total = getDraftItemTotal(item);
+    const spent = Number(item.spent_sheets) || 0;
+    const name = String(item.item_name || '').trim();
+    const format = String(item.format || '').trim();
+    const itemKind = item.item_type === 'sub' ? 'переразмещение' : 'своё производство';
+    const mainSub = `${format || 'формат не задан'} · ${fmt(qty)} шт · ${item.color || 'цветность не задана'} · ${itemKind}`;
+    const priceValue = isFixed
+      ? (sum > 0 ? `Фикс. ${fmt(sum)} ₽` : 'Сумма не задана')
+      : (price > 0 ? `${fmt(price)} ₽ / шт` : 'Не задана');
+    const priceSub = total > 0 ? `Итог позиции: ${fmt(total)} ₽` : 'Нажмите, чтобы указать цену';
+    const servicesValue = itemServices.length ? `${fmt(svcSum)} ₽` : 'Не добавлены';
+    const servicesSub = itemServices.length
+      ? `${itemServices.length} ${pluralRu(itemServices.length, 'услуга', 'услуги', 'услуг')}`
+      : 'Нажмите, чтобы добавить';
+    const rawComment = item.comment ? String(item.comment).replace(/\s+/g, ' ').trim() : '';
+    const commentPreview = rawComment.length > 48 ? rawComment.slice(0, 48) + '…' : rawComment;
+    const extraValue = spent > 0 ? `${fmt(spent)} ${pluralRu(spent, 'лист', 'листа', 'листов')} к списанию` : 'Расход не задан';
+    const extraSub = commentPreview ? `Комментарий: ${commentPreview}` : 'Комментарий не задан';
+
+    let nextSection = null;
+    if (!name || !format || !(qty > 0)) nextSection = 'main';
+    else if (total <= 0) nextSection = 'price';
+
+    const openSection = activeDraftItemPanel && activeDraftItemPanel.idx === idx ? activeDraftItemPanel.section : null;
+    const tileClass = (section) => `item-tile${section === 'main' ? ' item-tile-wide' : ''}${nextSection === section ? ' tile-next' : ''}${openSection === section ? ' tile-open' : ''}`;
+
+    return `<div class="item-block item-block-tiles">
+      <div class="item-block-header">
+        <span>Позиция ${idx + 1}</span>
+        <div style="display:flex;gap:6px">
+          <select class="status-select" onchange="updateDraftItem(${idx}, 'status', this.value)">${stOptions}</select>
+          <button type="button" class="btn btn-sm btn-outline" style="color:var(--danger);padding:2px 6px" onclick="removeDraftItem(${idx})">✕</button>
+        </div>
+      </div>
+      <div class="item-tile-grid">
+        <button type="button" class="${tileClass('main')}" onclick="toggleDraftItemPanel(${idx}, 'main')">
+          <span class="item-tile-label">Изделие</span>
+          <span class="item-tile-value">${name ? escapeHtml(name) : 'Не задано'}</span>
+          <span class="item-tile-sub">${escapeHtml(mainSub)}</span>
+        </button>
+        <button type="button" class="${tileClass('material')}" onclick="toggleDraftItemPanel(${idx}, 'material')">
+          <span class="item-tile-label">Материал</span>
+          <span class="item-tile-value">${escapeHtml(matLabel)}</span>
+          <span class="item-tile-sub">${escapeHtml(matSub)}</span>
+        </button>
+        <button type="button" class="${tileClass('price')}" onclick="toggleDraftItemPanel(${idx}, 'price')">
+          <span class="item-tile-label">Цена</span>
+          <span class="item-tile-value">${escapeHtml(priceValue)}</span>
+          <span class="item-tile-sub">${escapeHtml(priceSub)}</span>
+        </button>
+        <button type="button" class="${tileClass('services')}" onclick="toggleDraftItemPanel(${idx}, 'services')">
+          <span class="item-tile-label">Услуги</span>
+          <span class="item-tile-value">${escapeHtml(servicesValue)}</span>
+          <span class="item-tile-sub">${escapeHtml(servicesSub)}</span>
+        </button>
+        <button type="button" class="${tileClass('extra')}" onclick="toggleDraftItemPanel(${idx}, 'extra')">
+          <span class="item-tile-label">Расход и комментарий</span>
+          <span class="item-tile-value">${escapeHtml(extraValue)}</span>
+          <span class="item-tile-sub">${escapeHtml(extraSub)}</span>
+        </button>
+      </div>
+      ${openSection ? renderDraftItemPanel(idx, openSection) : ''}
+      <div style="margin-bottom:8px">
+        <button type="button" class="btn btn-sm btn-outline" style="width:100%" onclick="openPrintCalc(${idx})">📐 Рассчитать тираж (листы, себестоимость, цена)</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  calcTotal();
+  setTimeout(() => { container.querySelectorAll('textarea').forEach(ta => { ta.style.height = ''; ta.style.height = ta.scrollHeight + 'px'; }); }, 10);
+}
+
+function renderDraftItemsClassic() {
   const container = document.getElementById('orderItemsContainer');
   const isBoss = ['admin', 'boss'].includes(state.user.role);
   const isManager = state.user.role === 'manager';
@@ -3427,7 +3842,14 @@ function updateDraftItem(idx, field, val) {
   calcTotal();
 }
 
-function removeDraftItem(idx) { draftOrderItems.splice(idx, 1); renderDraftItems(); }
+function removeDraftItem(idx) {
+  draftOrderItems.splice(idx, 1);
+  if (activeDraftItemPanel) {
+    if (activeDraftItemPanel.idx === idx) activeDraftItemPanel = null;
+    else if (activeDraftItemPanel.idx > idx) activeDraftItemPanel.idx--;
+  }
+  renderDraftItems();
+}
 /* --- Услуги внутри позиции: резка, ламинация, упаковка, ручные работы --- */
 function getServiceSum(s) { return (Number(s.qty) || 0) * (Number(s.price) || 0); }
 function getItemServicesSum(item) { return (item.services || []).reduce((acc, s) => acc + getServiceSum(s), 0); }
@@ -4275,6 +4697,7 @@ function printSelectedOrdersPDF() {
     win.focus();
     setTimeout(() => { win.print(); }, 300);
 }
+syncTileModeButtons();
 </script>
 
 <!-- ДОБАВЛЕНО ДЛЯ PWA (Service Worker) -->
