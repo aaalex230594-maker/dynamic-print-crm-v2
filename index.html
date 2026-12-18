@@ -610,7 +610,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     </div>
     <div class="card" style="margin-top:12px;" id="calcSettingsCard">
       <h3 style="margin-top:0">Настройки расчёта тиража</h3>
-      <p style="font-size:12px;color:var(--muted); margin-top:-4px;">Общие значения по умолчанию для всех сотрудников. Конкретный менеджер может изменить их в окне расчёта для отдельного заказа — остальные настройки от этого не изменятся.</p>
+      <p style="font-size:12px;color:var(--muted); margin-top:-4px;">Общие значения по умолчанию для всех сотрудников. Конкретный менеджер может изменить их в окне расчёта для отдельного заказа — остальные настройки от этого не изменятся. Цена бумаги сюда не входит: она задаётся у каждого материала отдельно.</p>
       <div id="calcSettingsStatus" style="font-size:12px;color:var(--muted); margin:-4px 0 10px; line-height:1.45;"></div>
       <div id="calcSettingsForm">
         <div class="row-2">
@@ -630,10 +630,8 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
           <div class="form-group"><label>Приладка, листов</label><input type="number" id="csSetup" min="0" step="1" oninput="markCalcSettingsDirty()" /></div>
           <div class="form-group"><label>Наценка по умолчанию, %</label><input type="number" id="csMarkup" min="0" step="1" oninput="markCalcSettingsDirty()" /></div>
         </div>
-        <div class="row-2">
-          <div class="form-group"><label>Цена листа бумаги, ₽</label><input type="number" id="csPaper" min="0" step="0.01" oninput="markCalcSettingsDirty()" /></div>
-          <div class="form-group"><label>Цена клика за сторону, ₽</label><input type="number" id="csClick" min="0" step="0.01" oninput="markCalcSettingsDirty()" /></div>
-        </div>
+        <div class="form-group"><label>Цена клика за сторону, ₽</label><input type="number" id="csClick" min="0" step="0.01" oninput="markCalcSettingsDirty()" /></div>
+        <div class="client-info-box" style="font-size:12px;color:var(--muted);">Цена листа бумаги теперь хранится в карточке каждого материала: <b>Склад → Изменить → Цена за лист, ₽</b>. В расчёт тиража она подставляется автоматически из выбранного материала.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
           <button type="button" class="btn btn-primary btn-sm" style="flex:1" id="btnSaveCalcSettings" onclick="saveCalcSettings()">Сохранить настройки</button>
           <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-calc-settings-toggle onclick="toggleSharedCalcSettings()">Вернуть локальные настройки</button>
@@ -748,7 +746,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     </div>
   </div>
   <div class="row-2">
-    <div class="form-group"><label>Цена листа бумаги, ₽</label><input type="number" id="pcPaper" step="0.01" placeholder="0" oninput="recalcPrintCalc()" /></div>
+    <div class="form-group"><label>Цена листа бумаги, ₽</label><input type="number" id="pcPaper" step="0.01" placeholder="0" oninput="recalcPrintCalc()" /><div id="pcPaperHint" style="font-size:11px;color:var(--muted);margin-top:4px;line-height:1.35;"></div></div>
     <div class="form-group"><label>Цена клика (за сторону), ₽</label><input type="number" id="pcClick" step="0.01" placeholder="0" oninput="recalcPrintCalc()" /></div>
   </div>
   <div class="form-group"><label>Наценка, %</label><input type="number" id="pcMarkup" step="1" placeholder="40" oninput="recalcPrintCalc()" /></div>
@@ -981,6 +979,11 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       </select>
     </div>
   </div>
+  <div class="form-group" id="itemPricePerSheetGroup">
+    <label>Цена за лист, ₽ <span style="font-weight:400; color:var(--muted);">— для расчёта тиража</span></label>
+    <input type="number" id="itemPricePerSheet" min="0" step="0.01" placeholder="Например, 15" />
+    <div style="font-size:11px; color:var(--muted); margin-top:4px; line-height:1.4;">Необязательно. Если оставить пустым, в расчёте тиража цену можно ввести вручную.</div>
+  </div>
   <div class="toolbar" style="margin-bottom:0"><button class="btn btn-outline" style="flex:1" onclick="closeModal('itemModal')">Отмена</button><button class="btn btn-primary" style="flex:1" onclick="saveItem()">Сохранить</button></div>
 </div></div>
 
@@ -1099,6 +1102,7 @@ let expandedOrders = new Set();
 let orderRowClickTimer = null;
 let draftOrderItems = [];
 let ordersServicesEnabled = null;
+let materialPricesEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
 const TILE_MODE_KEY = 'dp_tiles_ui_v1';
@@ -1644,6 +1648,7 @@ async function handleLoginSuccess(email) {
   if (isBoss) staffForm.classList.remove('hidden'); else staffForm.classList.add('hidden');
 
   await checkOrdersServicesColumn();
+  await checkMaterialPriceColumn();
   await loadAllData();
   applyOrdersView();
   initDraggableRefreshBtn();
@@ -2204,6 +2209,14 @@ function persistLocalCalcDefaults(values) {
   } catch (e) {}
 }
 
+function getMaterialSheetPrice(material) {
+  if (!material) return null;
+  const raw = material.price_per_sheet;
+  if (raw === null || raw === undefined || raw === '') return null;
+  const price = Number(raw);
+  return Number.isFinite(price) ? price : null;
+}
+
 function getCalcSettingsOrDefaults() {
   const shared = sharedCalcSettingsEnabled() ? state.calcSettings : null;
   if (shared) {
@@ -2212,7 +2225,6 @@ function getCalcSettingsOrDefaults() {
       sheet: String(shared.sheet || '320x450'),
       gap: String(shared.gap ?? 2),
       setup: String(shared.setup ?? 3),
-      paper_price: String(shared.paper_price ?? 0),
       click_price: String(shared.click_price ?? 0),
       markup: String(shared.markup ?? 40)
     };
@@ -2244,7 +2256,6 @@ function renderCalcSettingsUI(force = false) {
     }
     setVal('csGap', available ? String(src.gap ?? 2) : src.gap);
     setVal('csSetup', available ? String(src.setup ?? 3) : src.setup);
-    setVal('csPaper', available ? String(src.paper_price ?? 0) : src.paper_price);
     setVal('csClick', available ? String(src.click_price ?? 0) : src.click_price);
     setVal('csMarkup', available ? String(src.markup ?? 40) : src.markup);
   }
@@ -2283,12 +2294,11 @@ async function saveCalcSettings() {
     sheet,
     gap: Number(document.getElementById('csGap').value),
     setup: Number(document.getElementById('csSetup').value),
-    paper_price: Number(document.getElementById('csPaper').value),
     click_price: Number(document.getElementById('csClick').value),
     markup: Number(document.getElementById('csMarkup').value)
   };
   if (!allowedSheets.includes(sheet)) return alert('Выберите лист из списка.');
-  const checks = [['gap', 'Зазор'], ['setup', 'Приладка'], ['paper_price', 'Цена листа'], ['click_price', 'Цена клика'], ['markup', 'Наценка']];
+  const checks = [['gap', 'Зазор'], ['setup', 'Приладка'], ['click_price', 'Цена клика'], ['markup', 'Наценка']];
   for (const [key, label] of checks) {
     if (!Number.isFinite(payload[key]) || payload[key] < 0) return alert(label + ': укажите число не меньше 0.');
   }
@@ -3443,11 +3453,15 @@ function renderMaterialPickerList() {
   const currentId = current ? current.material_id : '';
   const items = getPaperMaterials().filter(m => !q || (m.name || '').toLowerCase().includes(q) || (m.category || 'Бумага и картон').toLowerCase().includes(q));
   let html = `<div class="mat-option ${!currentId ? 'mat-option-active' : ''}" onclick="selectMaterialForDraft('')">Без материала</div>`;
-  html += items.map(m => `
+  html += items.map(m => {
+    const sheetPrice = getMaterialSheetPrice(m);
+    const priceMeta = sheetPrice !== null ? ` · ${sheetPrice.toLocaleString('ru-RU')} ₽/лист` : '';
+    return `
     <div class="mat-option ${m.id === currentId ? 'mat-option-active' : ''}" onclick="selectMaterialForDraft('${m.id}')">
       <div class="mat-option-name">${escapeHtml(m.name)}</div>
-      <div class="mat-option-meta">${escapeHtml(m.category || 'Бумага и картон')} · остаток ${m.qty} ${escapeHtml(m.unit || 'лист')}</div>
-    </div>`).join('');
+      <div class="mat-option-meta">${escapeHtml(m.category || 'Бумага и картон')} · остаток ${m.qty} ${escapeHtml(m.unit || 'лист')}${priceMeta}</div>
+    </div>`;
+  }).join('');
   if (!items.length) html += '<div class="empty" style="padding:16px">Материалы не найдены</div>';
   list.innerHTML = html;
 }
@@ -3482,6 +3496,8 @@ function openPrintCalc(idx) {
   printCalcIndex = idx;
   const dims = parseFormat(item.format);
   const calcDefaults = getCalcSettingsOrDefaults();
+  const material = item.material_id ? (state.materials.find(m => m.id === item.material_id) || null) : null;
+  const materialSheetPrice = getMaterialSheetPrice(material);
   document.getElementById('pcItemW').value = dims.w || '';
   document.getElementById('pcItemH').value = dims.h || '';
   document.getElementById('pcQty').value = Number(item.qty) > 0 ? item.qty : '';
@@ -3491,7 +3507,27 @@ function openPrintCalc(idx) {
   const pcSheetEl = document.getElementById('pcSheet');
   pcSheetEl.value = Array.from(pcSheetEl.options).some(o => o.value === calcDefaults.sheet) ? calcDefaults.sheet : '320x450';
   document.getElementById('pcClick').value = calcDefaults.click_price;
-  document.getElementById('pcPaper').value = calcDefaults.paper_price;
+  const useSharedDefaults = calcDefaults.source === 'shared';
+  const legacySharedPaper = (useSharedDefaults && materialPricesEnabled === false && state.calcSettings)
+    ? String(state.calcSettings.paper_price ?? '')
+    : null;
+  document.getElementById('pcPaper').value = useSharedDefaults
+    ? (legacySharedPaper !== null ? legacySharedPaper : (materialSheetPrice !== null ? String(materialSheetPrice) : ''))
+    : calcDefaults.paper_price;
+  const paperHint = document.getElementById('pcPaperHint');
+  if (paperHint) {
+    if (!useSharedDefaults) {
+      paperHint.textContent = 'Локальные настройки браузера.';
+    } else if (legacySharedPaper !== null) {
+      paperHint.textContent = 'SQL material_prices.sql ещё не выполнен — временно используется прежняя общая цена листа.';
+    } else if (materialSheetPrice !== null) {
+      paperHint.textContent = 'Из материала: ' + (material ? material.name : '') + ' · ' + materialSheetPrice.toLocaleString('ru-RU') + ' ₽/лист';
+    } else if (material) {
+      paperHint.textContent = 'Для материала «' + material.name + '» цена листа не задана — укажите вручную или в карточке материала.';
+    } else {
+      paperHint.textContent = 'Материал не выбран — укажите цену вручную или задайте её в карточке материала.';
+    }
+  }
   document.getElementById('pcMarkup').value = calcDefaults.markup;
   document.getElementById('pcSides').value = item.color === '4+4' ? '2' : (item.color === '4+0' ? '1' : '0');
   recalcPrintCalc();
@@ -4056,6 +4092,13 @@ async function checkOrdersServicesColumn() {
   updateServicesHint();
 }
 
+async function checkMaterialPriceColumn() {
+  try {
+    const { error } = await db.from('materials').select('price_per_sheet').limit(1);
+    materialPricesEnabled = !error;
+  } catch (e) { materialPricesEnabled = false; }
+}
+
 function updateServicesHint() {
   const hint = document.getElementById('orderServicesHint');
   if (!hint) return;
@@ -4599,8 +4642,12 @@ function renderStockTable() {
     const isLow = Number(m.qty) <= Number(m.min_qty);
     const cat = m.category || 'Бумага и картон';
     const unit = m.unit || 'лист';
+    const sheetPrice = getMaterialSheetPrice(m);
+    const priceMeta = (isPaperMaterial(m) && sheetPrice !== null)
+      ? `<div style="font-size:10px; color:var(--muted); margin-top:2px;">${sheetPrice.toLocaleString('ru-RU')} ₽ / лист</div>`
+      : '';
     return `<tr class="${isLow ? 'row-low' : ''}">
-      <td><span class="ell" style="max-width:280px" title="${escapeHtml(m.name)}">${escapeHtml(m.name)}</span></td>
+      <td><span class="ell" style="max-width:280px" title="${escapeHtml(m.name)}">${escapeHtml(m.name)}</span>${priceMeta}</td>
       <td class="col-cat"><span class="ell" style="max-width:170px" title="${escapeHtml(cat)}">${escapeHtml(cat)}</span></td>
       <td>${escapeHtml(unit)}</td>
       <td class="num">${m.qty}</td>
@@ -4639,8 +4686,11 @@ function renderStockCards() {
 function autoSelectUnit(category) { const unitSelect = document.getElementById('itemUnit'); if (category === 'Плёнка для ламинации') unitSelect.value = 'рулон'; else if (category === 'Тонеры' || category === 'Расходники') unitSelect.value = 'шт'; else unitSelect.value = 'лист'; }
 
 function openItemModal(id = null) {
-  if (id) { const m = state.materials.find(x => x.id === id); document.getElementById('editItemId').value = m.id; document.getElementById('itemName').value = m.name; document.getElementById('itemCategory').value = m.category; document.getElementById('itemMinQty').value = m.min_qty; document.getElementById('itemUnit').value = m.unit || 'лист'; } 
-  else { document.getElementById('editItemId').value = ''; document.getElementById('itemName').value = ''; document.getElementById('itemCategory').value = 'Бумага и картон'; document.getElementById('itemMinQty').value = ''; document.getElementById('itemUnit').value = 'лист'; }
+  const priceGroup = document.getElementById('itemPricePerSheetGroup');
+  const priceInput = document.getElementById('itemPricePerSheet');
+  if (priceGroup) priceGroup.classList.toggle('hidden', materialPricesEnabled !== true);
+  if (id) { const m = state.materials.find(x => x.id === id); document.getElementById('editItemId').value = m.id; document.getElementById('itemName').value = m.name; document.getElementById('itemCategory').value = m.category; document.getElementById('itemMinQty').value = m.min_qty; document.getElementById('itemUnit').value = m.unit || 'лист'; if (priceInput) priceInput.value = (m.price_per_sheet === null || m.price_per_sheet === undefined) ? '' : m.price_per_sheet; } 
+  else { document.getElementById('editItemId').value = ''; document.getElementById('itemName').value = ''; document.getElementById('itemCategory').value = 'Бумага и картон'; document.getElementById('itemMinQty').value = ''; document.getElementById('itemUnit').value = 'лист'; if (priceInput) priceInput.value = ''; }
   document.getElementById('itemModal').classList.add('open');
 }
 
@@ -4652,6 +4702,16 @@ async function saveItem() {
       min_qty: Number(document.getElementById('itemMinQty').value), 
       unit: document.getElementById('itemUnit').value
   };
+  if (materialPricesEnabled) {
+    const rawPrice = document.getElementById('itemPricePerSheet').value.trim();
+    if (rawPrice !== '') {
+      const sheetPrice = Number(rawPrice);
+      if (!Number.isFinite(sheetPrice) || sheetPrice < 0) return alert('Цена за лист: укажите число не меньше 0 или оставьте поле пустым.');
+      data.price_per_sheet = sheetPrice;
+    } else {
+      data.price_per_sheet = null;
+    }
+  }
   if (!data.name) return alert('Введите название');
   if (id) { const { error } = await db.from('materials').update(data).eq('id', id); if(error) return alert(error.message); } 
   else { data.qty = 0; const { error } = await db.from('materials').insert([data]); if(error) return alert(error.message); }
