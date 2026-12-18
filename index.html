@@ -214,6 +214,7 @@ body.focus-view .orders-table-wrap { max-height: calc(100dvh - 64px); border-rad
 .item-service-row select { flex: 1; min-width: 110px; padding: 8px 10px; font-size: 13px; }
 .item-service-row input { width: 78px; flex-shrink: 0; padding: 8px 10px; font-size: 13px; }
 .item-service-sum { font-size: 12px; font-weight: 700; min-width: 68px; text-align: right; white-space: nowrap; }
+.item-service-auto { font-size: 10px; font-weight: 800; color: var(--success); text-transform: uppercase; letter-spacing: .2px; white-space: nowrap; flex-shrink: 0; }
 @media (max-width: 640px) { .item-service-row { flex-wrap: wrap; } .item-service-row select { flex-basis: 100%; } }
 
 /* Производство: в модалке заказа меняются только статусы */
@@ -1084,6 +1085,16 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
       </select>
     </div>
   </div>
+  <div class="form-group" id="serviceCalcBasisGroup">
+    <label>Как считать количество в заказе</label>
+    <select id="serviceCalcBasis">
+      <option value="manual">Вручную — менеджер указывает количество</option>
+      <option value="per_item">За изделие — равно тиражу</option>
+      <option value="per_sheet">За печатный лист — листы с приладкой</option>
+      <option value="per_click">За клик / сторону — листы × стороны печати</option>
+    </select>
+    <div style="font-size:11px; color:var(--muted); margin-top:4px; line-height:1.4;">Например: скругление — за изделие; ламинация — за печатный лист или за клик для двусторонней. Количество подставляется как стартовое, менеджер может его поправить.</div>
+  </div>
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('serviceModal')">Отмена</button>
     <button class="btn btn-primary" style="flex:1" onclick="saveService()">Сохранить</button>
@@ -1103,6 +1114,7 @@ let orderRowClickTimer = null;
 let draftOrderItems = [];
 let ordersServicesEnabled = null;
 let materialPricesEnabled = null;
+let serviceCalcBasisEnabled = null;
 let selectedOrders = [];
 let calcItems = [];
 const TILE_MODE_KEY = 'dp_tiles_ui_v1';
@@ -1649,6 +1661,7 @@ async function handleLoginSuccess(email) {
 
   await checkOrdersServicesColumn();
   await checkMaterialPriceColumn();
+  await checkServiceCalcBasisColumn();
   await loadAllData();
   applyOrdersView();
   initDraggableRefreshBtn();
@@ -2165,7 +2178,7 @@ function renderServicesList() {
   const list = q ? state.services.filter(s => (s.name || '').toLowerCase().includes(q) || (s.unit || '').toLowerCase().includes(q)) : state.services;
   if (!list.length) { container.innerHTML = '<div class="empty" style="padding:10px">Ничего не найдено</div>'; return; }
   const rows = list.map(s => `<tr>
-    <td><span class="ell" style="max-width:320px" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span></td>
+    <td><span class="ell" style="max-width:320px" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>${serviceCalcBasisEnabled ? `<div style="font-size:10px; color:var(--muted); margin-top:2px;">${escapeHtml(getServiceBasisLabel(s.calc_basis))}</div>` : ''}</td>
     <td class="num">${Number(s.price || 0).toLocaleString('ru-RU')} ₽</td>
     <td>${escapeHtml(s.unit || '')}</td>
     <td class="cell-actions"><button class="btn btn-sm btn-outline" onclick="openServiceModal('${s.id}')" title="Изменить">✏️</button><button class="btn btn-sm btn-outline" style="color:var(--danger)" onclick="deleteService('${s.id}')" title="Удалить">✕</button></td>
@@ -2487,11 +2500,16 @@ function openServiceModal(id = null) {
   const nameInput = document.getElementById('serviceName');
   const priceInput = document.getElementById('servicePrice');
   const unitSelect = document.getElementById('serviceUnit');
+  const basisSelect = document.getElementById('serviceCalcBasis');
+  const basisGroup = document.getElementById('serviceCalcBasisGroup');
+  if (basisGroup) basisGroup.classList.toggle('hidden', serviceCalcBasisEnabled !== true);
   if (id) {
     const srv = state.services.find(s => s.id === id); if (!srv) return;
     title.textContent = 'Редактировать услугу'; editId.value = id; nameInput.value = srv.name; priceInput.value = srv.price; unitSelect.value = srv.unit;
+    if (basisSelect) basisSelect.value = srv.calc_basis || 'manual';
   } else {
     title.textContent = 'Новая услуга'; editId.value = ''; nameInput.value = ''; priceInput.value = ''; unitSelect.value = 'шт';
+    if (basisSelect) basisSelect.value = 'manual';
   }
   modal.classList.add('open');
 }
@@ -2501,12 +2519,19 @@ async function saveService() {
   const name = document.getElementById('serviceName').value.trim();
   const price = Number(document.getElementById('servicePrice').value);
   const unit = document.getElementById('serviceUnit').value;
+  const payload = { name, price, unit };
+  if (serviceCalcBasisEnabled === true) {
+    const basisEl = document.getElementById('serviceCalcBasis');
+    const calcBasis = basisEl ? basisEl.value : 'manual';
+    if (!['manual', 'per_item', 'per_sheet', 'per_click'].includes(calcBasis)) return alert('Выберите, как считать количество услуги.');
+    payload.calc_basis = calcBasis;
+  }
   if (!name) return alert('Введите название услуги');
   if (isNaN(price)) return alert('Введите корректную цену');
   const btn = document.querySelector('#serviceModal .btn-primary'); btn.disabled = true; btn.textContent = 'Сохранение...';
   try {
-    if (id) { const { error } = await db.from('services').update({ name, price, unit }).eq('id', id); if (error) throw error; } 
-    else { const { error } = await db.from('services').insert([{ name, price, unit }]); if (error) throw error; }
+    if (id) { const { error } = await db.from('services').update(payload).eq('id', id); if (error) throw error; }
+    else { const { error } = await db.from('services').insert([payload]); if (error) throw error; }
     closeModal('serviceModal'); await loadAllData();
   } catch (err) { alert('Ошибка: ' + err.message); } 
   finally { btn.disabled = false; btn.textContent = 'Сохранить'; }
@@ -3607,6 +3632,7 @@ function applyPrintCalc() {
   item.is_fixed_sum = true;
   item.sum = r.price;
   item.price = r.qty > 0 ? (r.price / r.qty) : 0;
+  refreshAutoServiceQuantities(item, idx);
   persistLocalCalcDefaults({
     calc_gap: document.getElementById('pcGap').value,
     calc_setup: document.getElementById('pcSetup').value,
@@ -3786,7 +3812,8 @@ function renderDraftItemPanel(idx, section) {
     const svcOptions = (sel) => '<option value="">-- Услуга --</option>' + state.services.map(srv => `<option value="${srv.id}" ${srv.id === sel ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(srv.unit || '')})</option>`).join('');
     const servicesRows = itemServices.map((s, sIdx) => `<div class="item-service-row">
       <select onchange="updateItemService(${idx}, ${sIdx}, 'service_id', this.value)">${svcOptions(s.service_id)}</select>
-      <input type="number" placeholder="Кол-во" value="${Number(s.qty) > 0 ? s.qty : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'qty', this.value)" />
+      ${s.auto_qty ? `<span class="item-service-auto" id="isvc-auto-${idx}-${sIdx}" title="Количество рассчитано автоматически: ${escapeHtml(getServiceBasisLabel(s.calc_basis))}. Измените число вручную, чтобы отключить авто.">авто</span>` : ''}
+      <input type="number" id="isvc-qty-${idx}-${sIdx}" placeholder="Кол-во" value="${Number(s.qty) > 0 ? s.qty : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'qty', this.value)" />
       <input type="number" placeholder="Цена" value="${Number(s.price) > 0 ? s.price : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'price', this.value)" />
       <span class="item-service-sum" id="isvc-sum-${idx}-${sIdx}">${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>
       <button type="button" class="btn btn-sm btn-outline" style="color:var(--danger); padding:2px 6px" onclick="removeItemService(${idx}, ${sIdx})">✕</button>
@@ -3797,7 +3824,7 @@ function renderDraftItemPanel(idx, section) {
         <button type="button" class="btn btn-sm btn-outline" onclick="addItemService(${idx})">+ Услуга</button>
       </div>
       ${servicesRows || '<div class="item-services-empty">Услуг нет — нажмите «+ Услуга», чтобы добавить.</div>'}
-      <div class="item-tile-editor-note" style="margin-bottom:0">Цена подставляется из справочника, но её можно изменить для этой позиции. Итог по позиции: ${getDraftItemTotal(item).toLocaleString('ru-RU')} ₽.</div>
+      <div class="item-tile-editor-note" style="margin-bottom:0">Цена подставляется из справочника, но её можно изменить для этой позиции. Итог по позиции: ${getDraftItemTotal(item).toLocaleString('ru-RU')} ₽.${serviceCalcBasisEnabled === true ? '<br>Если у услуги задана база количества, при выборе она подставится автоматически. «За печатный лист» и «За клик» используют расход листов позиции: если он 0, сначала нажмите «Рассчитать тираж». Ручное изменение количества отключает авто для этой строки.' : ''}</div>
     `;
   } else if (section === 'extra') {
     title = 'Расход и комментарий';
@@ -3973,7 +4000,8 @@ function renderDraftItemsClassic() {
     const svcOptions = (sel) => '<option value="">-- Услуга --</option>' + state.services.map(srv => `<option value="${srv.id}" ${srv.id === sel ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(srv.unit || '')})</option>`).join('');
     const servicesRows = itemServices.map((s, sIdx) => `<div class="item-service-row">
       <select onchange="updateItemService(${idx}, ${sIdx}, 'service_id', this.value)">${svcOptions(s.service_id)}</select>
-      <input type="number" placeholder="Кол-во" value="${Number(s.qty) > 0 ? s.qty : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'qty', this.value)" />
+      ${s.auto_qty ? `<span class="item-service-auto" id="isvc-auto-${idx}-${sIdx}" title="Количество рассчитано автоматически: ${escapeHtml(getServiceBasisLabel(s.calc_basis))}. Измените число вручную, чтобы отключить авто.">авто</span>` : ''}
+      <input type="number" id="isvc-qty-${idx}-${sIdx}" placeholder="Кол-во" value="${Number(s.qty) > 0 ? s.qty : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'qty', this.value)" />
       <input type="number" placeholder="Цена" value="${Number(s.price) > 0 ? s.price : ''}" oninput="updateItemService(${idx}, ${sIdx}, 'price', this.value)" />
       <span class="item-service-sum" id="isvc-sum-${idx}-${sIdx}">${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>
       <button type="button" class="btn btn-sm btn-outline" style="color:var(--danger); padding:2px 6px" onclick="removeItemService(${idx}, ${sIdx})">✕</button>
@@ -4026,8 +4054,9 @@ function renderDraftItemsClassic() {
           <span>Услуги позиции</span>
           <button type="button" class="btn btn-sm btn-outline" onclick="addItemService(${idx})">+ Услуга</button>
         </div>
-        ${servicesRows || '<div class="item-services-empty">Услуг нет</div>'}
-      </div>
+  ${servicesRows || '<div class="item-services-empty">Услуг нет</div>'}
+  ${serviceCalcBasisEnabled === true ? '<div class="item-services-empty" style="font-size:11px;line-height:1.4;margin:2px 0 6px">Авто-количество: выберите услугу с базой «за изделие», «за печатный лист» или «за клик / сторону». Ручное изменение количества отключает авто для этой строки.</div>' : ''}
+  </div>
       <div class="row-2" style="margin-bottom:8px">
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Расход материала (0 - не списывать)</label><input type="number" placeholder="0" value="${item.spent_sheets}" oninput="updateDraftItem(${idx}, 'spent_sheets', this.value)" /></div>
         <div class="form-group" style="margin-bottom:0"><label style="font-size:11px;color:var(--muted)">Итоговая сумма позиции</label><div id="item-sum-${idx}" style="display:flex;align-items:center;height:44px;font-size:15px;font-weight:bold;color:var(--primary);">${currentSum.toLocaleString('ru-RU')} ₽</div></div>
@@ -4059,7 +4088,8 @@ function updateDraftItem(idx, field, val) {
     renderDraftItems(); return;
   }
   const item = draftOrderItems[idx];
-  if (item.is_fixed_sum) { item.price = item.qty > 0 ? Number(((item.sum || 0) / item.qty).toFixed(2)) : 0; } 
+  if (['qty', 'spent_sheets', 'color'].includes(field)) refreshAutoServiceQuantities(item, idx);
+  if (item.is_fixed_sum) { item.price = item.qty > 0 ? Number(((item.sum || 0) / item.qty).toFixed(2)) : 0; }
   else { item.sum = (item.qty || 0) * (item.price || 0); }
   const sumEl = document.getElementById(`item-sum-${idx}`);
   if (sumEl) { sumEl.textContent = getDraftItemTotal(item).toLocaleString('ru-RU') + ' ₽'; }
@@ -4084,6 +4114,50 @@ function getDraftItemTotal(item) {
   return base + getItemServicesSum(item);
 }
 
+function getServiceBasisLabel(basis) {
+  switch (basis) {
+    case 'per_item': return 'За изделие (тираж)';
+    case 'per_sheet': return 'За печатный лист';
+    case 'per_click': return 'За клик / сторону';
+    default: return 'Вручную';
+  }
+}
+
+function getItemSideCount(item) {
+  const color = String((item && item.color) || '');
+  if (color === '4+4') return 2;
+  if (color === '4+0') return 1;
+  return 0;
+}
+
+function getServiceQuantityForItem(basis, item) {
+  if (!item) return null;
+  switch (basis) {
+    case 'per_item': return Math.max(0, Number(item.qty) || 0);
+    case 'per_sheet': return Math.max(0, Number(item.spent_sheets) || 0);
+    case 'per_click': return Math.max(0, Number(item.spent_sheets) || 0) * getItemSideCount(item);
+    default: return null;
+  }
+}
+
+function refreshAutoServiceQuantities(item, idx = null) {
+  if (serviceCalcBasisEnabled !== true || !item || !Array.isArray(item.services)) return;
+  item.services.forEach((s, sIdx) => {
+    if (!s.auto_qty) return;
+    const qty = getServiceQuantityForItem(s.calc_basis, item);
+    if (qty === null) return;
+    if (Number(s.qty) !== qty) {
+      s.qty = qty;
+      if (idx !== null) {
+        const qtyEl = document.getElementById('isvc-qty-' + idx + '-' + sIdx);
+        if (qtyEl) qtyEl.value = qty > 0 ? qty : '';
+        const sumEl = document.getElementById('isvc-sum-' + idx + '-' + sIdx);
+        if (sumEl) sumEl.textContent = getServiceSum(s).toLocaleString('ru-RU') + ' ₽';
+      }
+    }
+  });
+}
+
 async function checkOrdersServicesColumn() {
   try {
     const { error } = await db.from('order_items').select('services').limit(1);
@@ -4097,6 +4171,13 @@ async function checkMaterialPriceColumn() {
     const { error } = await db.from('materials').select('price_per_sheet').limit(1);
     materialPricesEnabled = !error;
   } catch (e) { materialPricesEnabled = false; }
+}
+
+async function checkServiceCalcBasisColumn() {
+  try {
+    const { error } = await db.from('services').select('calc_basis').limit(1);
+    serviceCalcBasisEnabled = !error;
+  } catch (e) { serviceCalcBasisEnabled = false; }
 }
 
 function updateServicesHint() {
@@ -4115,7 +4196,7 @@ function addItemService(idx) {
   const item = draftOrderItems[idx];
   if (!item) return;
   item.services = item.services || [];
-  item.services.push({ service_id: '', name: '', unit: '', qty: 1, price: 0 });
+  item.services.push({ service_id: '', name: '', unit: '', qty: 1, price: 0, calc_basis: 'manual', auto_qty: false });
   renderDraftItems();
 }
 
@@ -4136,10 +4217,19 @@ function updateItemService(idx, sIdx, field, val) {
     s.name = srv ? srv.name : '';
     s.unit = srv ? (srv.unit || '') : '';
     s.price = srv ? (Number(srv.price) || 0) : 0;
+    s.calc_basis = srv ? (srv.calc_basis || 'manual') : 'manual';
+    const autoQty = (srv && serviceCalcBasisEnabled === true) ? getServiceQuantityForItem(s.calc_basis, item) : null;
+    s.auto_qty = autoQty !== null;
+    if (autoQty !== null) s.qty = autoQty;
     renderDraftItems();
     return;
   }
   if (field === 'qty' || field === 'price') val = Number(val) || 0;
+  if (field === 'qty' && s.auto_qty) {
+    s.auto_qty = false;
+    const autoEl = document.getElementById('isvc-auto-' + idx + '-' + sIdx);
+    if (autoEl) { autoEl.textContent = ''; autoEl.title = ''; }
+  }
   s[field] = val;
   const sumEl = document.getElementById('isvc-sum-' + idx + '-' + sIdx);
   if (sumEl) sumEl.textContent = getServiceSum(s).toLocaleString('ru-RU') + ' ₽';
@@ -4313,7 +4403,7 @@ async function saveOrder() {
       spent_sheets: Number(item.spent_sheets) || 0, item_type: item.item_type || 'own', status: item.status || 'new',
       paper_deducted: item.paper_deducted || false, comment: item.comment || null, is_delivered: item.is_delivered || false, price_override: item.price_override || null,
       printer_name: item.printer_name || null,
-      services: (item.services || []).filter(s => s.service_id || s.name).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0 }))
+      services: (item.services || []).filter(s => s.service_id || s.name).map(s => ({ service_id: s.service_id || null, name: s.name || 'Услуга', unit: s.unit || '', qty: Number(s.qty) || 0, price: Number(s.price) || 0, calc_basis: s.calc_basis || 'manual', auto_qty: !!s.auto_qty }))
     }));
     
     if (itemsToInsert.length > 0) {
