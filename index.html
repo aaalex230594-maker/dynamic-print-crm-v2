@@ -1116,6 +1116,46 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+/* Надёжное чтение Supabase: один запрос за раз, короткий таймаут и повторы.
+   Это обходит зависания, которые возникают при нескольких одновременных
+   соединениях к Supabase из некоторых сетей. Только для чтения. */
+function isTransientSupabaseError(err) {
+  if (!err) return false;
+  const name = String(err.name || '');
+  const msg = String(err.message || err).toLowerCase();
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  if (/failed to fetch|fetch failed|networkerror|network error|load failed|timed out|timeout|econnreset|etimedout|aborted|abort|connection reset/.test(msg)) return true;
+  const code = String(err.code || '');
+  if (!code) return true;
+  return ['PGRST000', 'PGRST001', 'PGRST002', 'PGRST003'].includes(code);
+}
+
+async function supabaseReadWithRetry(factory, label = '', options = {}) {
+  const attempts = Math.max(1, Number(options.attempts) || 3);
+  const timeoutMs = Math.max(500, Number(options.timeoutMs) || 10000);
+  let lastError = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const builder = factory();
+      if (builder && typeof builder.abortSignal === 'function') builder.abortSignal(controller.signal);
+      const res = await builder;
+      if (!res || !res.error) return res;
+      if (!isTransientSupabaseError(res.error)) return res;
+      lastError = res.error;
+    } catch (err) {
+      lastError = err;
+      if (attempt >= attempts) throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < attempts) await new Promise(resolve => setTimeout(resolve, 350 * attempt));
+  }
+  throw lastError || new Error('Не удалось загрузить: ' + label);
+}
+
 const THEME_KEY = 'print_crm_theme';
 const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
@@ -1649,7 +1689,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (trackParam) { await initTrackingMode(trackParam); return; }
 
   try {
-    const { data: staff } = await db.rpc('get_staff_directory');
+    const { data: staff } = await supabaseReadWithRetry(() => db.rpc('get_staff_directory'), 'список сотрудников');
     const sel = document.getElementById('loginUserSelect');
     if (staff && staff.length) {
       sel.innerHTML = '<option value="">-- Выберите себя --</option>' + staff.map(s => `<option value="${s.email}">${s.name}</option>`).join('');
@@ -1681,7 +1721,7 @@ async function doLogin() {
 }
 
 async function handleLoginSuccess(email) {
-  const { data: staffData, error } = await db.from('staff').select('*').eq('email', email).single();
+  const { data: staffData, error } = await supabaseReadWithRetry(() => db.from('staff').select('*').eq('email', email).single(), 'профиль сотрудника');
   if (error || !staffData) { 
     alert('Ошибка: почта ' + email + ' не привязана к сотруднику.'); 
     await db.auth.signOut(); location.reload(); return; 
@@ -1852,11 +1892,14 @@ async function loadAllData(silent = false) {
   try {
     const currentManagerFilter = document.getElementById('ordFilterManager').value;
 
-    const [resMaterials, resClients, resStaff] = await Promise.all([
-      db.from('materials').select('*').order('category').order('name'),
-      db.from('clients').select('*').order('name'),
-      db.from('staff').select('*').order('name')
-    ]);
+    // Важно: запросы выполняются последовательно, по одному.
+    // В некоторых сетях параллельные соединения к Supabase зависают.
+    const resMaterials = await supabaseReadWithRetry(() => db.from('materials').select('*').order('category').order('name'), 'материалы');
+    if (resMaterials.error) throw resMaterials.error;
+    const resClients = await supabaseReadWithRetry(() => db.from('clients').select('*').order('name'), 'клиенты');
+    if (resClients.error) throw resClients.error;
+    const resStaff = await supabaseReadWithRetry(() => db.from('staff').select('*').order('name'), 'сотрудники');
+    if (resStaff.error) throw resStaff.error;
 
     state.materials = resMaterials.data || [];
     state.clients = resClients.data || [];
@@ -1865,12 +1908,14 @@ async function loadAllData(silent = false) {
     renderStock(); renderSettingsStaff(); renderClientsList(); 
     if (!silent) { document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>'; }
     
-    const [resOrders, resTemplates, resServices, resDefects] = await Promise.all([
-      db.from('orders').select('*, clients(name, phone, manager_id), order_items(*)').order('created_at', { ascending: false }),
-      db.from('order_templates').select('*').order('name'),
-      db.from('services').select('*').order('name'),
-      db.from('stock_logs').select('*').like('order_number', 'Брак%').order('created_at', { ascending: false }).limit(1000)
-    ]);
+    const resOrders = await supabaseReadWithRetry(() => db.from('orders').select('*, clients(name, phone, manager_id), order_items(*)').order('created_at', { ascending: false }), 'заказы');
+    if (resOrders.error) throw resOrders.error;
+    const resTemplates = await supabaseReadWithRetry(() => db.from('order_templates').select('*').order('name'), 'шаблоны');
+    if (resTemplates.error) throw resTemplates.error;
+    const resServices = await supabaseReadWithRetry(() => db.from('services').select('*').order('name'), 'услуги');
+    if (resServices.error) throw resServices.error;
+    const resDefects = await supabaseReadWithRetry(() => db.from('stock_logs').select('*').like('order_number', 'Брак%').order('created_at', { ascending: false }).limit(1000), 'учёт брака');
+    if (resDefects.error) throw resDefects.error;
 
     state.orders = resOrders.data || [];
     state.templates = resTemplates.data || [];
@@ -1880,7 +1925,7 @@ async function loadAllData(silent = false) {
     // Общие настройки расчёта тиража. Если SQL-миграция ещё не выполнена,
     // просто остаёмся на прежних локальных настройках — загрузка CRM не падает.
     try {
-      const resCalcSettings = await db.from('print_calc_settings').select('*').eq('id', 1).maybeSingle();
+      const resCalcSettings = await supabaseReadWithRetry(() => db.from('print_calc_settings').select('*').eq('id', 1).maybeSingle(), 'настройки расчёта');
       if (resCalcSettings.error) throw resCalcSettings.error;
       state.calcSettings = resCalcSettings.data || null;
     } catch (calcSettingsErr) {
@@ -1890,7 +1935,7 @@ async function loadAllData(silent = false) {
     }
 
     try {
-      const resCounters = await db.from('counter_readings').select('*').order('read_at', { ascending: true }).order('created_at', { ascending: true });
+      const resCounters = await supabaseReadWithRetry(() => db.from('counter_readings').select('*').order('read_at', { ascending: true }).order('created_at', { ascending: true }), 'показания счётчиков');
       if (resCounters.error) throw resCounters.error;
       state.counterReadings = resCounters.data || [];
     } catch (counterErr) {
@@ -2203,10 +2248,9 @@ async function openOrderHistory(id) {
   try {
     const safe = num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const strict = new RegExp('№\\s*' + safe + '(?!\\d)');
-    const results = await Promise.all([
-      db.from('journal_logs').select('*').like('log_text', '%№' + num + '%').order('created_at', { ascending: false }).limit(300),
-      db.from('stock_logs').select('*').like('order_number', '%' + num + '%').order('created_at', { ascending: false }).limit(200)
-    ]);
+    const logResult = await supabaseReadWithRetry(() => db.from('journal_logs').select('*').like('log_text', '%№' + num + '%').order('created_at', { ascending: false }).limit(300), 'история заказа');
+    const stockResult = await supabaseReadWithRetry(() => db.from('stock_logs').select('*').like('order_number', '%' + num + '%').order('created_at', { ascending: false }).limit(200), 'движения склада');
+    const results = [logResult, stockResult];
     const events = [];
     (results[0].data || []).forEach(r => {
       if (strict.test(r.log_text || '')) events.push({ at: r.created_at, author: r.author_name || 'Система', text: r.log_text || '', stock: false });
@@ -4386,7 +4430,7 @@ function refreshAutoServiceQuantities(item, idx = null) {
 
 async function checkOrdersServicesColumn() {
   try {
-    const { error } = await db.from('order_items').select('services').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('order_items').select('services').limit(1), 'проверка services');
     ordersServicesEnabled = !error;
   } catch (e) { ordersServicesEnabled = false; }
   updateServicesHint();
@@ -4394,28 +4438,28 @@ async function checkOrdersServicesColumn() {
 
 async function checkMaterialPriceColumn() {
   try {
-    const { error } = await db.from('materials').select('price_per_sheet').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('materials').select('price_per_sheet').limit(1), 'проверка price_per_sheet');
     materialPricesEnabled = !error;
   } catch (e) { materialPricesEnabled = false; }
 }
 
 async function checkServiceCalcBasisColumn() {
   try {
-    const { error } = await db.from('services').select('calc_basis').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('services').select('calc_basis').limit(1), 'проверка calc_basis');
     serviceCalcBasisEnabled = !error;
   } catch (e) { serviceCalcBasisEnabled = false; }
 }
 
 async function checkRunSheetsColumn() {
   try {
-    const { error } = await db.from('order_items').select('run_sheets').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('order_items').select('run_sheets').limit(1), 'проверка run_sheets');
     runSheetsColumnEnabled = !error;
   } catch (e) { runSheetsColumnEnabled = false; }
 }
 
 async function checkCalcSnapshotColumn() {
   try {
-    const { error } = await db.from('order_items').select('calc_snapshot').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('order_items').select('calc_snapshot').limit(1), 'проверка calc_snapshot');
     calcSnapshotColumnEnabled = !error;
   } catch (e) { calcSnapshotColumnEnabled = false; }
 }
