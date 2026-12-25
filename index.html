@@ -93,6 +93,14 @@ textarea { resize: none; overflow-y: hidden; min-height: 44px; line-height: 1.5;
 .badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--nav-active-bg);color:var(--primary)}
 .badge-low{background:#fee2e2;color:var(--danger)}
 .status-badge{padding:4px 10px;border-radius:8px;font-weight:bold;font-size:12px;text-align:center;display:inline-block;white-space:nowrap}
+.status-match-chip,.status-stop-note{display:inline-block;margin-top:5px;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;line-height:1.35;white-space:normal;text-align:left}
+.status-match-chip{color:var(--primary);background:var(--nav-active-bg);border:1px solid var(--primary)}
+.status-stop-note{color:var(--danger);background:rgba(220,38,38,.08);border:1px solid var(--danger)}
+.order-status-box .status-match-chip{margin-top:6px}
+.order-item-row.status-match,.expand-item.status-match{background:var(--nav-active-bg);border-radius:8px;box-shadow:inset 3px 0 0 var(--primary)}
+.order-item-row.status-match{padding-left:8px;padding-right:8px;border-bottom-color:transparent}
+.expand-item.status-match{border-color:var(--primary)}
+.orders-table .cell-status .status-match-chip,.orders-table .cell-status .status-stop-note{font-size:9px;padding:1px 6px;margin-top:3px;white-space:normal;max-width:190px}
 .st-new{background:#fef3c7;color:#92400e}.st-queue{background:#e0e7ff;color:#4338ca}.st-inwork{background:#dbeafe;color:#1e40af}.st-post{background:#ffedd5;color:#9a3412}.st-ready{background:#dcfce7;color:#166534}.st-issued{background:#f3f4f6;color:#374151;border:1px solid #d1d5db}.st-stop{background:#fee2e2;color:#991b1b}
 [data-theme="dark"] .st-new{background:#4a3410;color:#fcd34d}[data-theme="dark"] .st-queue{background:#312e81;color:#a5b4fc}[data-theme="dark"] .st-inwork{background:#1e3a8a;color:#93c5fd}[data-theme="dark"] .st-post{background:#7c2d12;color:#fdba74}[data-theme="dark"] .st-ready{background:#064e3b;color:#86efac}[data-theme="dark"] .st-issued{background:#334155;color:#cbd5e1;border-color:#475569}[data-theme="dark"] .st-stop{background:#7f1d1d;color:#fca5a5}
 
@@ -420,8 +428,8 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <section id="tab-orders">
     <div class="filter-panel">
       <div class="filter-row">
-        <select id="ordFilterStatus" onchange="renderOrders()">
-          <option value="ALL">Все статусы</option><option value="new">Согласование</option><option value="in_queue">В работу</option><option value="in_work">В печати</option><option value="post">Постобработка</option><option value="ready">Готов</option><option value="issued">Отдан</option><option value="stop">СТОП</option>
+        <select id="ordFilterStatus" onchange="renderOrders()" title="Показать заказы, в которых есть позиция с выбранным статусом">
+          <option value="ALL">Все статусы позиций</option><option value="new">Согласование</option><option value="in_queue">В работу</option><option value="in_work">В печати</option><option value="post">Постобработка</option><option value="ready">Готов</option><option value="issued">Отдан</option><option value="stop">СТОП</option>
         </select>
         <select id="ordFilterManager" onchange="renderOrders()"><option value="ALL">Все менеджеры</option></select>
       </div>
@@ -952,7 +960,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 
 <div class="modal-backdrop" id="templatesModal"><div class="modal">
   <h3 style="margin-top:0">Шаблоны заказов</h3>
-  <p style="font-size:12px;color:var(--muted)">Чтобы создать шаблон, откройте «+ Заказ», добавьте позиции и нажмите «Сохранить как шаблон».</p>
+  <p style="font-size:12px;color:var(--muted)">Шаблон сохраняет позиции, материалы, цены, услуги и снимок расчёта тиража. Чтобы создать шаблон, откройте «+ Заказ», добавьте позиции и нажмите «Сохранить как шаблон».</p>
   <div id="templatesList" style="max-height:50vh;overflow-y:auto"></div>
   <button class="btn btn-outline" style="width:100%;margin-top:12px" onclick="closeModal('templatesModal')">Закрыть</button>
 </div></div>
@@ -1108,11 +1116,53 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+/* Надёжное чтение Supabase: один запрос за раз, короткий таймаут и повторы.
+   Это обходит зависания, которые возникают при нескольких одновременных
+   соединениях к Supabase из некоторых сетей. Только для чтения. */
+function isTransientSupabaseError(err) {
+  if (!err) return false;
+  const name = String(err.name || '');
+  const msg = String(err.message || err).toLowerCase();
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  if (/failed to fetch|fetch failed|networkerror|network error|load failed|timed out|timeout|econnreset|etimedout|aborted|abort|connection reset/.test(msg)) return true;
+  const code = String(err.code || '');
+  if (!code) return true;
+  return ['PGRST000', 'PGRST001', 'PGRST002', 'PGRST003'].includes(code);
+}
+
+async function supabaseReadWithRetry(factory, label = '', options = {}) {
+  const attempts = Math.max(1, Number(options.attempts) || 3);
+  const timeoutMs = Math.max(500, Number(options.timeoutMs) || 10000);
+  let lastError = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const builder = factory();
+      if (builder && typeof builder.abortSignal === 'function') builder.abortSignal(controller.signal);
+      const res = await builder;
+      if (!res || !res.error) return res;
+      if (!isTransientSupabaseError(res.error)) return res;
+      lastError = res.error;
+    } catch (err) {
+      lastError = err;
+      if (attempt >= attempts) throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < attempts) await new Promise(resolve => setTimeout(resolve, 350 * attempt));
+  }
+  throw lastError || new Error('Не удалось загрузить: ' + label);
+}
+
 const THEME_KEY = 'print_crm_theme';
 const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [], counterReadings: [], calcSettings: null };
 let expandedOrders = new Set();
+let collapsedStatusMatches = new Set();
+let lastPositionStatusFilter = null;
 let orderRowClickTimer = null;
 let draftOrderItems = [];
 let ordersServicesEnabled = null;
@@ -1231,7 +1281,11 @@ function sortOrdersForTable(orders) {
     switch (sort.key) {
       case 'number': return parseInt(String(o.number).replace(/\D/g, '')) || 0;
       case 'client': return (o.clients ? o.clients.name : '').toLowerCase();
-      case 'status': return statusOrder.indexOf(o.status);
+      case 'status': {
+        const display = getOrderStatusDisplay(o);
+        if (display.mixed) return 2.5;
+        return statusOrder.indexOf(o.status);
+      }
       case 'sum': return (o.order_items || []).reduce((a, i) => a + Number(i.sum || 0), 0);
       case 'paid': return o.is_paid ? 1 : 0;
       case 'due': return (o.due_date || '9999-12-31') + ' ' + (o.due_time || '99:99');
@@ -1253,10 +1307,31 @@ function getOrderStatusDisplay(o) {
   const items = o.order_items || [];
   if (items.length > 1) {
     const statuses = items.map(i => i.status);
-    const mixed = !statuses.every(s => s === 'ready') && !statuses.every(s => s === 'issued') && !statuses.includes('stop');
+    const allStopped = statuses.every(s => s === 'stop');
+    const mixed = !allStopped && !statuses.every(s => s === 'ready') && !statuses.every(s => s === 'issued');
     if (mixed) return { mixed: true, label: 'Смешанный' };
   }
   return { mixed: false, label: stTranslate[o.status] || o.status };
+}
+
+function getOrderItemStatusMatch(o, status) {
+  const items = (o && Array.isArray(o.order_items)) ? o.order_items : [];
+  if (!status || status === 'ALL') return { active: false, status: 'ALL', label: '', count: 0, total: items.length };
+  const count = items.filter(i => i.status === status).length;
+  return { active: true, status, label: stTranslate[status] || status, count, total: items.length };
+}
+
+function getOrderStopSummary(o) {
+  const items = (o && Array.isArray(o.order_items)) ? o.order_items : [];
+  const count = items.filter(i => i.status === 'stop').length;
+  return { count, total: items.length, allStopped: items.length > 0 && count === items.length };
+}
+
+function formatOrderStopSummary(stopInfo, tableStyle = false) {
+  if (!stopInfo || !stopInfo.count) return '';
+  return tableStyle
+    ? `⚠️ есть СТОП · ${stopInfo.count} из ${stopInfo.total} поз.`
+    : `⚠️ Есть СТОП: ${stopInfo.count} из ${stopInfo.total} позиций`;
 }
 
 function getOrderDueMeta(o) {
@@ -1264,7 +1339,8 @@ function getOrderDueMeta(o) {
   const d = new Date(o.due_date + 'T00:00:00');
   const timeStr = o.due_time ? o.due_time.slice(0, 5) : '';
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const isDone = ['ready', 'issued'].includes(o.status);
+  const statusDisplay = getOrderStatusDisplay(o);
+  const isDone = !statusDisplay.mixed && ['ready', 'issued'].includes(o.status);
   let cls = '';
   if (!isDone && d < today) cls = 'due-overdue';
   else if (!isDone && d.getTime() === today.getTime()) cls = 'due-today';
@@ -1284,11 +1360,21 @@ function onOrderRowDblClick(e, id) {
 }
 
 function toggleExpandedOrder(id) {
+  const statusEl = document.getElementById('ordFilterStatus');
+  const filterStatus = statusEl ? statusEl.value : 'ALL';
+  const order = state.orders.find(o => o.id === id);
+  const hasMatch = filterStatus !== 'ALL' && order && (order.order_items || []).some(i => i.status === filterStatus);
+  if (hasMatch) {
+    if (collapsedStatusMatches.has(id)) collapsedStatusMatches.delete(id);
+    else collapsedStatusMatches.add(id);
+    renderOrders();
+    return;
+  }
   if (expandedOrders.has(id)) { expandedOrders.delete(id); } else { expandedOrders.add(id); }
   renderOrders();
 }
 
-function buildOrderExpandHtml(o) {
+function buildOrderExpandHtml(o, matchStatus = 'ALL') {
   const items = (o.order_items || []).slice().sort((a, b) => a.seq - b.seq);
   if (!items.length) {
     return `<tr class="expand-row"><td colspan="12"><div class="expand-wrap"><div class="empty" style="padding:8px">В заказе нет позиций</div></div></td></tr>`;
@@ -1305,7 +1391,8 @@ function buildOrderExpandHtml(o) {
       : '';
     const printer = it.printer_name ? `<div class="expand-printer">🖨️ ${escapeHtml(it.printer_name)}</div>` : '';
     const comment = it.comment ? `<div class="expand-comment">💬 ${escapeHtml(it.comment)}</div>` : '';
-    return `<div class="expand-item">
+    const isMatch = matchStatus !== 'ALL' && it.status === matchStatus;
+    return `<div class="expand-item${isMatch ? ' status-match' : ''}">
       <div style="flex:1; min-width:0;">
         <div class="expand-title">${it.seq}. ${escapeHtml(it.item_name || 'Без названия')} ${typeBadge}</div>
         <div class="expand-meta">${escapeHtml(it.format || '')} ${escapeHtml(it.color || '')} · ${escapeHtml(matName)}${spent}</div>
@@ -1321,7 +1408,7 @@ function buildOrderExpandHtml(o) {
   return `<tr class="expand-row"><td colspan="12"><div class="expand-wrap">${rows}</div></td></tr>`;
 }
 
-function buildOrdersTableHtml(orders) {
+function buildOrdersTableHtml(orders, matchStatus = 'ALL') {
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
   const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
   const canSelect = isManager || isProd;
@@ -1334,6 +1421,8 @@ function buildOrdersTableHtml(orders) {
     const items = (o.order_items || []).slice().sort((a, b) => a.seq - b.seq);
     const total = getOrderTotal(o);
     const st = getOrderStatusDisplay(o);
+    const statusMatch = getOrderItemStatusMatch(o, matchStatus);
+    const stopInfo = getOrderStopSummary(o);
     const due = getOrderDueMeta(o);
     const isSelected = selectedOrders.includes(o.id);
     const names = items.map(i => i.item_name || 'Без названия');
@@ -1353,12 +1442,19 @@ function buildOrdersTableHtml(orders) {
     const statusHtml = st.mixed
       ? `<span class="status-badge" style="background:var(--bg); border:1px solid var(--border); color:var(--muted);">${st.label}</span>`
       : `<span class="status-badge ${ST_CLASS_MAP[o.status] || ''}">${st.label}</span>`;
-    const isExpanded = expandedOrders.has(o.id);
+    const matchChip = statusMatch.active
+      ? `<div class="status-match-chip">${escapeHtml(statusMatch.label)}: ${statusMatch.count} из ${statusMatch.total} позиций</div>`
+      : '';
+    const stopNote = stopInfo.count
+      ? `<div class="status-stop-note">${escapeHtml(formatOrderStopSummary(stopInfo, true))}</div>`
+      : '';
+    const isAutoCollapsed = statusMatch.active && collapsedStatusMatches.has(o.id);
+    const isExpanded = !isAutoCollapsed && (expandedOrders.has(o.id) || (statusMatch.active && statusMatch.count > 0));
     return `<tr class="orders-row${o.is_paid ? ' row-paid' : ''}${o.status === 'stop' ? ' row-stop' : ''}" onclick="onOrderRowClick(event, '${o.id}')" ondblclick="onOrderRowDblClick(event, '${o.id}')">
       <td class="cell-check" onclick="event.stopPropagation()">${canSelect ? `<input type="checkbox" ${isSelected ? 'checked' : ''} onchange="toggleOrderSelection('${o.id}')" title="Выбрать заказ">` : ''}</td>
-      <td class="cell-num"><span class="row-toggle" onclick="event.stopPropagation(); toggleExpandedOrder('${o.id}')" title="Показать позиции заказа">${isExpanded ? '▾' : '▸'}</span>${escapeHtml(o.number)}</td>
+      <td class="cell-num"><span class="row-toggle" onclick="event.stopPropagation(); toggleExpandedOrder('${o.id}')" title="${isExpanded ? 'Свернуть позиции заказа' : 'Показать позиции заказа'}">${isExpanded ? '▾' : '▸'}</span>${escapeHtml(o.number)}</td>
       <td class="cell-client"><span class="ell" title="${escapeHtml(clientName)}">${escapeHtml(clientName)}</span></td>
-      <td class="cell-status col-status">${statusHtml}</td>
+      <td class="cell-status col-status">${statusHtml}${stopNote}${matchChip}</td>
       <td class="col-items"><span class="ell" title="${escapeHtml(fullNames)}">${escapeHtml(shortNames)}</span><span class="items-count">${items.length} поз.</span></td>
       <td class="col-type">${typeHtml}</td>
       <td class="col-printer"><span class="ell" style="max-width:100px" title="${escapeHtml(printerText)}">${escapeHtml(printerText)}</span></td>
@@ -1367,7 +1463,7 @@ function buildOrdersTableHtml(orders) {
       <td class="cell-due ${due.cls}">${due.text}</td>
       <td class="col-created">${createdStr}</td>
       <td class="col-manager"><span class="ell" style="max-width:120px" title="${escapeHtml(o.manager || '')}">${escapeHtml(o.manager || '—')}</span></td>
-    </tr>` + (isExpanded ? buildOrderExpandHtml(o) : '');
+    </tr>` + (isExpanded ? buildOrderExpandHtml(o, matchStatus) : '');
   }).join('');
 
   return `<div class="orders-table-wrap">
@@ -1593,7 +1689,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (trackParam) { await initTrackingMode(trackParam); return; }
 
   try {
-    const { data: staff } = await db.rpc('get_staff_directory');
+    const { data: staff } = await supabaseReadWithRetry(() => db.rpc('get_staff_directory'), 'список сотрудников');
     const sel = document.getElementById('loginUserSelect');
     if (staff && staff.length) {
       sel.innerHTML = '<option value="">-- Выберите себя --</option>' + staff.map(s => `<option value="${s.email}">${s.name}</option>`).join('');
@@ -1625,7 +1721,7 @@ async function doLogin() {
 }
 
 async function handleLoginSuccess(email) {
-  const { data: staffData, error } = await db.from('staff').select('*').eq('email', email).single();
+  const { data: staffData, error } = await supabaseReadWithRetry(() => db.from('staff').select('*').eq('email', email).single(), 'профиль сотрудника');
   if (error || !staffData) { 
     alert('Ошибка: почта ' + email + ' не привязана к сотруднику.'); 
     await db.auth.signOut(); location.reload(); return; 
@@ -1796,11 +1892,14 @@ async function loadAllData(silent = false) {
   try {
     const currentManagerFilter = document.getElementById('ordFilterManager').value;
 
-    const [resMaterials, resClients, resStaff] = await Promise.all([
-      db.from('materials').select('*').order('category').order('name'),
-      db.from('clients').select('*').order('name'),
-      db.from('staff').select('*').order('name')
-    ]);
+    // Важно: запросы выполняются последовательно, по одному.
+    // В некоторых сетях параллельные соединения к Supabase зависают.
+    const resMaterials = await supabaseReadWithRetry(() => db.from('materials').select('*').order('category').order('name'), 'материалы');
+    if (resMaterials.error) throw resMaterials.error;
+    const resClients = await supabaseReadWithRetry(() => db.from('clients').select('*').order('name'), 'клиенты');
+    if (resClients.error) throw resClients.error;
+    const resStaff = await supabaseReadWithRetry(() => db.from('staff').select('*').order('name'), 'сотрудники');
+    if (resStaff.error) throw resStaff.error;
 
     state.materials = resMaterials.data || [];
     state.clients = resClients.data || [];
@@ -1809,12 +1908,14 @@ async function loadAllData(silent = false) {
     renderStock(); renderSettingsStaff(); renderClientsList(); 
     if (!silent) { document.getElementById('ordersList').innerHTML = '<div class="empty">Загрузка заказов...</div>'; }
     
-    const [resOrders, resTemplates, resServices, resDefects] = await Promise.all([
-      db.from('orders').select('*, clients(name, phone, manager_id), order_items(*)').order('created_at', { ascending: false }),
-      db.from('order_templates').select('*').order('name'),
-      db.from('services').select('*').order('name'),
-      db.from('stock_logs').select('*').like('order_number', 'Брак%').order('created_at', { ascending: false }).limit(1000)
-    ]);
+    const resOrders = await supabaseReadWithRetry(() => db.from('orders').select('*, clients(name, phone, manager_id), order_items(*)').order('created_at', { ascending: false }), 'заказы');
+    if (resOrders.error) throw resOrders.error;
+    const resTemplates = await supabaseReadWithRetry(() => db.from('order_templates').select('*').order('name'), 'шаблоны');
+    if (resTemplates.error) throw resTemplates.error;
+    const resServices = await supabaseReadWithRetry(() => db.from('services').select('*').order('name'), 'услуги');
+    if (resServices.error) throw resServices.error;
+    const resDefects = await supabaseReadWithRetry(() => db.from('stock_logs').select('*').like('order_number', 'Брак%').order('created_at', { ascending: false }).limit(1000), 'учёт брака');
+    if (resDefects.error) throw resDefects.error;
 
     state.orders = resOrders.data || [];
     state.templates = resTemplates.data || [];
@@ -1824,7 +1925,7 @@ async function loadAllData(silent = false) {
     // Общие настройки расчёта тиража. Если SQL-миграция ещё не выполнена,
     // просто остаёмся на прежних локальных настройках — загрузка CRM не падает.
     try {
-      const resCalcSettings = await db.from('print_calc_settings').select('*').eq('id', 1).maybeSingle();
+      const resCalcSettings = await supabaseReadWithRetry(() => db.from('print_calc_settings').select('*').eq('id', 1).maybeSingle(), 'настройки расчёта');
       if (resCalcSettings.error) throw resCalcSettings.error;
       state.calcSettings = resCalcSettings.data || null;
     } catch (calcSettingsErr) {
@@ -1834,7 +1935,7 @@ async function loadAllData(silent = false) {
     }
 
     try {
-      const resCounters = await db.from('counter_readings').select('*').order('read_at', { ascending: true }).order('created_at', { ascending: true });
+      const resCounters = await supabaseReadWithRetry(() => db.from('counter_readings').select('*').order('read_at', { ascending: true }).order('created_at', { ascending: true }), 'показания счётчиков');
       if (resCounters.error) throw resCounters.error;
       state.counterReadings = resCounters.data || [];
     } catch (counterErr) {
@@ -1976,6 +2077,7 @@ async function confirmDefect() {
 // --- КАРТОЧКА ЗАКАЗА (ПРОСМОТР КАК ВО ВКЛАДКЕ ЗАКАЗЫ) ---
 function buildOrderCardHtml(o, options = {}) {
     const hideCheckbox = !!options.hideCheckbox;
+    const matchStatus = options.matchStatus || 'ALL';
     const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
     const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
     const isBoss = ['admin', 'boss'].includes(state.user.role);
@@ -1986,12 +2088,10 @@ function buildOrderCardHtml(o, options = {}) {
     const stMap = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
     const stClass = { new:'st-new', in_queue:'st-queue', in_work:'st-inwork', post:'st-post', ready:'st-ready', issued:'st-issued', stop:'st-stop' };
     const isSelected = selectedOrders.includes(o.id);
-
-    let showOrderStatus = true;
-    if (items.length > 1) {
-        const statuses = items.map(i => i.status);
-        if (!statuses.every(s => s === 'ready') && !statuses.every(s => s === 'issued') && !statuses.includes('stop')) { showOrderStatus = false; }
-    }
+    const st = getOrderStatusDisplay(o);
+    const showOrderStatus = !st.mixed;
+    const statusMatch = getOrderItemStatusMatch(o, matchStatus);
+    const stopInfo = getOrderStopSummary(o);
 
     const clientManager = o.clients && o.clients.manager_id ? state.staffList.find(s => s.id === o.clients.manager_id) : null;
 
@@ -2049,7 +2149,8 @@ function buildOrderCardHtml(o, options = {}) {
       }
 
       const itemServicesHtml = (!hideItemServices && (item.services || []).length) ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${item.services.map(s => `<span style="font-size:11px; border:1px solid var(--border); padding:1px 6px; border-radius:6px;">${escapeHtml(s.name || 'Услуга')} ${s.qty}${s.unit ? ' ' + escapeHtml(s.unit) : ''} — ${getServiceSum(s).toLocaleString('ru-RU')} ₽</span>`).join('')}</div>` : '';
-      return `<div class="order-item-row">
+      const isMatch = matchStatus !== 'ALL' && item.status === matchStatus;
+      return `<div class="order-item-row${isMatch ? ' status-match' : ''}">
         <div style="flex:1; min-width:200px;">
           <div><strong>${item.seq}. ${item.item_name}</strong> ${typeBadge}</div>
           <div style="color:var(--muted); margin-top:2px;">${item.format||''} ${item.color||''} · ${matName}</div>
@@ -2106,7 +2207,9 @@ function buildOrderCardHtml(o, options = {}) {
         </div>
         <div class="order-status-box">
           <div style="font-size:10px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:2px;">Статус заказа</div>
-          ${showOrderStatus ? `<span class="status-badge ${stClass[o.status]}" style="font-size:14px; padding:6px 16px; box-shadow:0 2px 4px rgba(0,0,0,0.1);">${stMap[o.status]}</span>` : `<span class="status-badge" style="background:var(--bg); border:1px solid var(--border); color:var(--muted); font-size:12px; padding:4px 10px;">Смешанный</span>`}
+          ${showOrderStatus ? `<span class="status-badge ${stClass[o.status] || ''}" style="font-size:14px; padding:6px 16px; box-shadow:0 2px 4px rgba(0,0,0,0.1);">${escapeHtml(st.label)}</span>` : `<span class="status-badge" style="background:var(--bg); border:1px solid var(--border); color:var(--muted); font-size:12px; padding:4px 10px;">Смешанный</span>`}
+          ${stopInfo.count ? `<div class="status-stop-note">${escapeHtml(formatOrderStopSummary(stopInfo, false))}</div>` : ''}
+          ${statusMatch.active ? `<div class="status-match-chip">${escapeHtml(statusMatch.label)}: ${statusMatch.count} из ${statusMatch.total} позиций</div>` : ''}
           ${stopBtn}
         </div>
       </div>
@@ -2145,10 +2248,9 @@ async function openOrderHistory(id) {
   try {
     const safe = num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const strict = new RegExp('№\\s*' + safe + '(?!\\d)');
-    const results = await Promise.all([
-      db.from('journal_logs').select('*').like('log_text', '%№' + num + '%').order('created_at', { ascending: false }).limit(300),
-      db.from('stock_logs').select('*').like('order_number', '%' + num + '%').order('created_at', { ascending: false }).limit(200)
-    ]);
+    const logResult = await supabaseReadWithRetry(() => db.from('journal_logs').select('*').like('log_text', '%№' + num + '%').order('created_at', { ascending: false }).limit(300), 'история заказа');
+    const stockResult = await supabaseReadWithRetry(() => db.from('stock_logs').select('*').like('order_number', '%' + num + '%').order('created_at', { ascending: false }).limit(200), 'движения склада');
+    const results = [logResult, stockResult];
     const events = [];
     (results[0].data || []).forEach(r => {
       if (strict.test(r.log_text || '')) events.push({ at: r.created_at, author: r.author_name || 'Система', text: r.log_text || '', stock: false });
@@ -2681,7 +2783,7 @@ function renderOrders() {
       const matchesAll = searchTerms.every(term => orderNumber.includes(term) || cName.includes(term) || totalSum.includes(term) || itemNames.some(n => n.includes(term)) || orderComment.includes(term) || itemComments.some(c => c.includes(term)));
       if (!matchesAll) return false;
     }
-    if (st !== 'ALL' && o.status !== st) return false;
+    if (st !== 'ALL' && !(o.order_items || []).some(item => item.status === st)) return false;
     if (mgr !== 'ALL' && o.manager !== mgr) return false;
     if (filterCreated) { if (!o.created_at) return false; const cDate = new Date(o.created_at).toLocaleDateString('en-CA'); if (cDate !== filterCreated) return false; }
     if (filterDue) { if (!o.due_date || o.due_date !== filterDue) return false; }
@@ -2694,6 +2796,11 @@ function renderOrders() {
     } else if (day !== 'ALL') { return false; }
     return true;
   });
+
+  if (st !== lastPositionStatusFilter) {
+    lastPositionStatusFilter = st;
+    collapsedStatusMatches.clear();
+  }
 
   const filteredIds = filtered.map(o => o.id);
   selectedOrders = selectedOrders.filter(id => filteredIds.includes(id));
@@ -2716,13 +2823,13 @@ function renderOrders() {
     const prevWrap = tableView.querySelector('.orders-table-wrap');
     const prevTop = prevWrap ? prevWrap.scrollTop : 0;
     const prevLeft = prevWrap ? prevWrap.scrollLeft : 0;
-    tableView.innerHTML = buildOrdersTableHtml(filtered);
+    tableView.innerHTML = buildOrdersTableHtml(filtered, st);
     const newWrap = tableView.querySelector('.orders-table-wrap');
     if (newWrap) { newWrap.scrollTop = prevTop; newWrap.scrollLeft = prevLeft; }
     applyOrdersScale();
   } else {
     tableView.innerHTML = '';
-    list.innerHTML = filtered.map(o => buildOrderCardHtml(o, { hideCheckbox: false })).join('');
+    list.innerHTML = filtered.map(o => buildOrderCardHtml(o, { hideCheckbox: false, matchStatus: st })).join('');
   }
 }
 
@@ -4323,7 +4430,7 @@ function refreshAutoServiceQuantities(item, idx = null) {
 
 async function checkOrdersServicesColumn() {
   try {
-    const { error } = await db.from('order_items').select('services').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('order_items').select('services').limit(1), 'проверка services');
     ordersServicesEnabled = !error;
   } catch (e) { ordersServicesEnabled = false; }
   updateServicesHint();
@@ -4331,28 +4438,28 @@ async function checkOrdersServicesColumn() {
 
 async function checkMaterialPriceColumn() {
   try {
-    const { error } = await db.from('materials').select('price_per_sheet').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('materials').select('price_per_sheet').limit(1), 'проверка price_per_sheet');
     materialPricesEnabled = !error;
   } catch (e) { materialPricesEnabled = false; }
 }
 
 async function checkServiceCalcBasisColumn() {
   try {
-    const { error } = await db.from('services').select('calc_basis').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('services').select('calc_basis').limit(1), 'проверка calc_basis');
     serviceCalcBasisEnabled = !error;
   } catch (e) { serviceCalcBasisEnabled = false; }
 }
 
 async function checkRunSheetsColumn() {
   try {
-    const { error } = await db.from('order_items').select('run_sheets').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('order_items').select('run_sheets').limit(1), 'проверка run_sheets');
     runSheetsColumnEnabled = !error;
   } catch (e) { runSheetsColumnEnabled = false; }
 }
 
 async function checkCalcSnapshotColumn() {
   try {
-    const { error } = await db.from('order_items').select('calc_snapshot').limit(1);
+    const { error } = await supabaseReadWithRetry(() => db.from('order_items').select('calc_snapshot').limit(1), 'проверка calc_snapshot');
     calcSnapshotColumnEnabled = !error;
   } catch (e) { calcSnapshotColumnEnabled = false; }
 }
@@ -4594,12 +4701,70 @@ async function saveOrder() {
   finally { btn.disabled = false; btn.textContent = 'Сохранить'; }
 }
 
+function buildTemplatePayload(items) {
+  return (items || []).map(i => ({
+    item_name: i.item_name || '',
+    format: i.format || '',
+    color: i.color || '4+4',
+    material_id: i.material_id || '',
+    material_manual: i.material_manual || '',
+    qty: Number(i.qty) || 0,
+    price: Number(i.price) || 0,
+    is_fixed_sum: !!i.is_fixed_sum,
+    sum: Number(i.sum) || 0,
+    spent_sheets: Number(i.spent_sheets) || 0,
+    run_sheets: Number(i.run_sheets) || 0,
+    calc_snapshot: i.calc_snapshot ? JSON.parse(JSON.stringify(i.calc_snapshot)) : null,
+    item_type: i.item_type || 'own',
+    comment: i.comment || '',
+    services: Array.isArray(i.services)
+      ? JSON.parse(JSON.stringify(i.services.filter(s => s && (s.service_id || s.name))))
+      : []
+  }));
+}
+
+function buildTemplateDraftItem(source) {
+  const i = source || {};
+  const fixed = !!i.is_fixed_sum;
+  const qty = Number(i.qty) || 0;
+  const price = Number(i.price) || 0;
+  const services = Array.isArray(i.services) ? i.services.map(s => ({
+    service_id: s.service_id || null,
+    name: s.name || '',
+    unit: s.unit || '',
+    qty: Number(s.qty) || 0,
+    price: Number(s.price) || 0,
+    calc_basis: s.calc_basis || 'manual',
+    auto_qty: serviceCalcBasisEnabled === true ? !!s.auto_qty : false
+  })) : [];
+  return {
+    ...i,
+    id: undefined,
+    seq: undefined,
+    qty,
+    price,
+    color: i.color || '4+4',
+    spent_sheets: Number(i.spent_sheets) || 0,
+    run_sheets: Number(i.run_sheets) || 0,
+    status: 'new',
+    paper_deducted: false,
+    is_delivered: false,
+    printer_name: null,
+    item_type: i.item_type || 'own',
+    comment: i.comment || '',
+    is_fixed_sum: fixed,
+    sum: fixed ? (Number(i.sum) || 0) : qty * price,
+    services,
+    calc_snapshot: i.calc_snapshot ? JSON.parse(JSON.stringify(i.calc_snapshot)) : null
+  };
+}
+
 async function saveAsTemplate() {
   if (draftOrderItems.length === 0) return alert('Сначала добавьте позиции');
   for (let i = 0; i < draftOrderItems.length; i++) { if (!draftOrderItems[i].item_name.trim()) return alert(`В позиции ${i+1} не заполнено название изделия!`); }
-  const name = prompt('Введите название шаблона:'); if (!name) return;
-const payload = draftOrderItems.map(i => ({ item_name: i.item_name, format: i.format, color: i.color, material_id: i.material_id, material_manual: i.material_manual, qty: i.qty, price: i.price, spent_sheets: i.spent_sheets, run_sheets: Number(i.run_sheets) || 0, calc_snapshot: i.calc_snapshot || null, item_type: i.item_type, status: 'new', paper_deducted: false, comment: i.comment || '', is_delivered: false })); 
-  const { error } = await db.from('order_templates').insert([{ name, payload }]);
+  const name = prompt('Введите название шаблона:'); if (!name || !name.trim()) return;
+  const payload = buildTemplatePayload(draftOrderItems);
+  const { error } = await db.from('order_templates').insert([{ name: name.trim(), payload }]);
   if (error) alert('Ошибка: ' + error.message); else alert('Шаблон сохранен!');
 }
 
@@ -4637,17 +4802,13 @@ async function recalculateOrderStatus(orderId) {
   const order = state.orders.find(o => o.id === orderId); if (!order) return;
   const { data: items } = await db.from('order_items').select('*').eq('order_id', orderId);
   if (!items || items.length === 0) return;
-  const activeItems = items.filter(i => i.status !== 'stop');
-  let newOrderStatus = order.status;
-  if (activeItems.length === 0) { newOrderStatus = 'stop'; } 
-  else {
-      const statuses = activeItems.map(i => i.status);
-      if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
-      else if (statuses.every(s => s === 'ready')) newOrderStatus = 'ready';
-      else if (statuses.every(s => s === 'new')) newOrderStatus = 'new';
-      else if (statuses.every(s => s === 'in_queue')) newOrderStatus = 'in_queue';
-      else newOrderStatus = 'in_queue'; 
-  }
+  const statuses = items.map(i => i.status);
+  let newOrderStatus = 'in_queue';
+  if (statuses.every(s => s === 'stop')) newOrderStatus = 'stop';
+  else if (statuses.every(s => s === 'issued')) newOrderStatus = 'issued';
+  else if (statuses.every(s => s === 'ready')) newOrderStatus = 'ready';
+  else if (statuses.every(s => s === 'new')) newOrderStatus = 'new';
+  else if (statuses.every(s => s === 'in_queue')) newOrderStatus = 'in_queue';
   if (order.status !== newOrderStatus) {
       await db.from('orders').update({ status: newOrderStatus }).eq('id', orderId);
       await db.from('journal_logs').insert([{ log_text: `Статус заказа №${order.number}: ${stTranslate[order.status] || order.status} → ${stTranslate[newOrderStatus] || newOrderStatus}`, author_name: state.user.name }]);
@@ -5018,8 +5179,30 @@ async function saveInventory() {
 }
 
 function openTemplatesModal() { renderTemplates(); document.getElementById('templatesModal').classList.add('open'); }
-function renderTemplates() { const el = document.getElementById('templatesList'); if (!state.templates.length) { el.innerHTML = '<div class="empty">Шаблонов нет</div>'; return; } el.innerHTML = state.templates.map(t => `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding:10px 0;"><div><strong>${t.name}</strong><br><span style="font-size:12px;color:var(--muted)">Позиций: ${t.payload.length}</span></div><button class="btn btn-sm btn-primary" onclick="applyTemplate('${t.id}')">Использовать</button></div>`).join(''); }
-function applyTemplate(id) { const t = state.templates.find(x => x.id === id); closeModal('templatesModal'); openOrderModal(null); draftOrderItems = JSON.parse(JSON.stringify(t.payload)).map(i => ({...i, id: undefined, status:'new', paper_deducted: false, is_delivered: false, is_fixed_sum: false, sum: i.qty * i.price })); renderDraftItems(); }
+function renderTemplates() {
+  const el = document.getElementById('templatesList');
+  if (!state.templates.length) { el.innerHTML = '<div class="empty">Шаблонов нет</div>'; return; }
+  el.innerHTML = state.templates.map(t => {
+    const items = Array.isArray(t.payload) ? t.payload : [];
+    const svcCount = items.reduce((n, i) => n + (i && Array.isArray(i.services) ? i.services.length : 0), 0);
+    const calcCount = items.filter(i => i && i.calc_snapshot).length;
+    const parts = [`Позиций: ${items.length}`];
+    if (svcCount) parts.push(`услуг: ${svcCount}`);
+    if (calcCount) parts.push(`с расчётом: ${calcCount}`);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--border);padding:10px 0;"><div><strong>${escapeHtml(t.name || 'Шаблон')}</strong><br><span style="font-size:12px;color:var(--muted)">${parts.join(' · ')}</span></div><button class="btn btn-sm btn-primary" onclick="applyTemplate('${t.id}')">Использовать</button></div>`;
+  }).join('');
+}
+function applyTemplate(id) {
+  const t = state.templates.find(x => x.id === id);
+  if (!t) return;
+  closeModal('templatesModal');
+  openOrderModal(null);
+  const items = Array.isArray(t.payload) ? JSON.parse(JSON.stringify(t.payload)) : [];
+  draftOrderItems = items.map(buildTemplateDraftItem);
+  activeDraftItemPanel = null;
+  renderDraftItems();
+  renderDraftSuggestions();
+}
 
 function renderSettingsStaff() {
   const el = document.getElementById('staffList'); const isBoss = ['admin', 'boss'].includes(state.user.role);
