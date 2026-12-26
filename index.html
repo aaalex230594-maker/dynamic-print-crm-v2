@@ -1117,7 +1117,11 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 // Nginx проксирует только /auth/ и /rest/ в проект fejcgstgehujhjqapnsg.
 const SUPABASE_URL = 'https://api.dynamicprintcrm.ru';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// Оставляем прежний ключ сессии: сотрудники, вошедшие до перехода на шлюз,
+// не должны выходить из CRM после обновления страницы.
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { storageKey: 'sb-fejcgstgehujhjqapnsg-auth-token' }
+});
 
 /* Надёжное чтение Supabase: один запрос за раз, короткий таймаут и повторы.
    Это обходит зависания, которые возникают при нескольких одновременных
