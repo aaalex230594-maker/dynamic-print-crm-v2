@@ -603,6 +603,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
             <option value="boss">Руководство</option>
             <option value="manager">Менеджер</option>
             <option value="production">Производство</option>
+            <option value="accountant">Бухгалтер</option>
           </select>
           <input type="text" id="newStaffPassword" placeholder="Пароль (1234)" />
         </div>
@@ -1660,25 +1661,27 @@ async function initTrackingMode(orderNum) {
             return;
         }
         const o = orders[0];
-        const steps = [ { key: 'new', label: 'Принят' }, { key: 'in_queue', label: 'В работу' }, { key: 'in_work', label: 'В печати' }, { key: 'post', label: 'Постобработка' }, { key: 'ready', label: 'Готов' }, { key: 'issued', label: 'Отдан' } ];
-        const currentStatusIndex = steps.findIndex(s => s.key === o.status);
+        // Публичный трекинг показывает только три этапа. Если SQL-миграция
+        // ещё не применена, нормализуем старые/внутренние статусы здесь.
+        const publicStatus = ['ready', 'issued'].includes(o.status) ? o.status : 'in_queue';
+        const steps = [ { key: 'in_queue', label: 'В работе' }, { key: 'ready', label: 'Готов' }, { key: 'issued', label: 'Отдан' } ];
+        const currentStatusIndex = steps.findIndex(s => s.key === publicStatus);
         
         let progressHtml = '';
         steps.forEach((step, idx) => {
             let dotClass = 'step-dot';
-            if (idx < currentStatusIndex || o.status === 'issued') dotClass += ' active';
-            if (idx === currentStatusIndex && o.status !== 'issued') dotClass += ' current';
-            let icon = idx < currentStatusIndex || o.status === 'issued' ? '✓' : (idx + 1);
-            if (o.status === 'stop') { dotClass = 'step-dot'; icon = '!'; }
+            if (idx < currentStatusIndex || publicStatus === 'issued') dotClass += ' active';
+            if (idx === currentStatusIndex && publicStatus !== 'issued') dotClass += ' current';
+            let icon = idx < currentStatusIndex || publicStatus === 'issued' ? '✓' : (idx + 1);
             progressHtml += `<div class="progress-step"><div class="${dotClass}">${icon}</div><div class="step-label">${step.label}</div></div>`;
         });
         document.getElementById('trackProgress').innerHTML = progressHtml;
         
-        let statusText = stTranslate[o.status] || o.status;
-        if (o.status === 'stop') statusText = 'Приостановлен (СТОП)';
-        document.getElementById('trackStatusText').textContent = statusText;
-        if (o.status === 'stop') document.getElementById('trackStatusText').style.color = 'var(--danger)';
-        if (o.status === 'issued') document.getElementById('trackStatusText').style.color = 'var(--success)';
+        const statusLabels = { in_queue: 'В работе', ready: 'Готов', issued: 'Отдан' };
+        const statusText = statusLabels[publicStatus] || 'В работе';
+        const trackStatusEl = document.getElementById('trackStatusText');
+        trackStatusEl.textContent = statusText;
+        trackStatusEl.style.color = (publicStatus === 'issued' || publicStatus === 'ready') ? 'var(--success)' : '';
         
         let dueDate = o.due_date ? new Date(o.due_date + 'T00:00:00').toLocaleDateString('ru-RU') : '—';
         let dueTime = o.due_time ? o.due_time.slice(0,5) : '';
@@ -1741,19 +1744,23 @@ async function handleLoginSuccess(email) {
   document.getElementById('mainNav').classList.remove('hidden');
   
   document.getElementById('activeStaffDisplay').textContent = state.user.name;
-  document.getElementById('activeStaffRole').textContent = state.user.role + (state.user.is_printer ? ' (Печатник)' : '');
+  const roleDisplayName = state.user.role === 'accountant' ? 'Бухгалтер' : state.user.role;
+  document.getElementById('activeStaffRole').textContent = roleDisplayName + (state.user.is_printer ? ' (Печатник)' : '');
 
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
   const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
   const isBoss = ['admin', 'boss'].includes(state.user.role);
+  const isAccountant = state.user.role === 'accountant';
   
   document.getElementById('btnAddOrder').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnSaveTemplate').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnTemplates').style.display = isManager ? 'flex' : 'none';
   document.getElementById('btnClients').style.display = isManager ? 'flex' : 'none'; 
-  document.getElementById('nav-calc').classList.toggle('hidden', !isManager); 
-  document.getElementById('nav-history').classList.remove('hidden');
+  document.getElementById('nav-calc').classList.toggle('hidden', !isManager);
+  document.getElementById('nav-history').classList.toggle('hidden', isAccountant);
   document.getElementById('nav-settings').classList.toggle('hidden', !isBoss);
+  document.getElementById('nav-stock').classList.toggle('hidden', isAccountant);
+  document.getElementById('nav-analytics').classList.toggle('hidden', isAccountant);
   ['rowExcelOrders', 'rowExcelAnalytics', 'btnExcelStock'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('hidden', !isBoss);
@@ -2087,6 +2094,8 @@ function buildOrderCardHtml(o, options = {}) {
     const isManager = ['admin', 'boss', 'manager'].includes(state.user.role);
     const isProd = ['admin', 'boss', 'production'].includes(state.user.role);
     const isBoss = ['admin', 'boss'].includes(state.user.role);
+    const isAccountant = state.user.role === 'accountant';
+    const canMarkPaid = isManager || isAccountant;
     const hideItemServices = !!(state.user && state.user.role === 'production');
 
     const items = o.order_items || [];
@@ -2193,7 +2202,7 @@ function buildOrderCardHtml(o, options = {}) {
     }
 
     let paidBtnHtml = '';
-    if (isManager) { paidBtnHtml = `<button class="btn btn-sm ${o.is_paid?'btn-success':'btn-outline'}" onclick="togglePaid('${o.id}', ${o.is_paid})">${o.is_paid?'✓ Оплачен':'Не оплачен'}</button>`; } 
+    if (canMarkPaid) { paidBtnHtml = `<button class="btn btn-sm ${o.is_paid?'btn-success':'btn-outline'}" onclick="togglePaid('${o.id}', ${o.is_paid})">${o.is_paid?'✓ Оплачен':'Не оплачен'}</button>`; }
     else { paidBtnHtml = `<span class="badge ${o.is_paid?'btn-success':'btn-outline'}" style="border:1px solid var(--border); padding:6px 12px; font-size:12px;">${o.is_paid?'Оплачен':'Не оплачен'}</span>`; }
 
     const managerDisplay = o.manager + (clientManager && clientManager.name !== o.manager ? `<br><span style="font-size:11px; color:var(--warning);">Клиент закреплен за: ${clientManager.name}</span>` : '');
@@ -4774,14 +4783,27 @@ async function saveAsTemplate() {
   if (error) alert('Ошибка: ' + error.message); else alert('Шаблон сохранен!');
 }
 
-async function togglePaid(id, currentStatus) { 
+async function togglePaid(id, currentStatus) {
+  if (!state.user || !['admin', 'boss', 'manager', 'accountant'].includes(state.user.role)) {
+    return alert('У вас нет прав на изменение статуса оплаты.');
+  }
   const newStatus = !currentStatus;
-  await db.from('orders').update({ is_paid: newStatus }).eq('id', id); 
-  const o = state.orders.find(x => x.id === id);
-  await db.from('journal_logs').insert([{ log_text: `Заказ №${o ? o.number : '?'} отмечен как ${newStatus ? 'ОПЛАЧЕН' : 'НЕ ОПЛАЧЕН'}`, author_name: state.user.name }]);
-  
+  let result = await db.rpc('set_order_paid', { p_order_id: id, p_is_paid: newStatus });
+  if (result.error) {
+    const missingFunction = result.error.code === 'PGRST202'
+      || /could not find the function|schema cache/i.test(result.error.message || '');
+    // Совместимость со старой базой без SQL-миграции: только для прежних ролей.
+    if (!missingFunction || state.user.role === 'accountant') {
+      return alert('Не удалось изменить статус оплаты: ' + result.error.message);
+    }
+    const legacy = await db.from('orders').update({ is_paid: newStatus }).eq('id', id);
+    if (legacy.error) return alert('Не удалось изменить статус оплаты: ' + legacy.error.message);
+    const o = state.orders.find(x => x.id === id);
+    await db.from('journal_logs').insert([{ log_text: `Заказ №${o ? o.number : '?'} отмечен как ${newStatus ? 'ОПЛАЧЕН' : 'НЕ ОПЛАЧЕН'}`, author_name: state.user.name }]);
+  }
+
   const scrollY = window.scrollY;
-  await loadAllData(true); 
+  await loadAllData(true);
   window.scrollTo(0, scrollY);
 }
 
@@ -5217,7 +5239,7 @@ function renderSettingsStaff() {
     let roleControl = `<span class="badge">${s.role} ${s.is_printer ? '(Печатник)' : ''}</span>`;
     
     if (isBoss && !isSelf) {
-      const roleOptions = [{ val: 'admin', label: 'Админ' }, { val: 'boss', label: 'Босс' }, { val: 'manager', label: 'Менеджер' }, { val: 'production', label: 'Производство' }].map(r => `<option value="${r.val}" ${r.val === s.role ? 'selected' : ''}>${r.label}</option>`).join('');
+      const roleOptions = [{ val: 'admin', label: 'Админ' }, { val: 'boss', label: 'Босс' }, { val: 'manager', label: 'Менеджер' }, { val: 'production', label: 'Производство' }, { val: 'accountant', label: 'Бухгалтер' }].map(r => `<option value="${r.val}" ${r.val === s.role ? 'selected' : ''}>${r.label}</option>`).join('');
       
       const printerCheck = s.role === 'production' ? `
         <label style="display:flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; margin-left:8px; white-space:nowrap;">
