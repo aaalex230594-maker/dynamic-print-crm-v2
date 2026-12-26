@@ -1113,7 +1113,9 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
 </div></div>
 
 <script>
-const SUPABASE_URL = 'https://fejcgstgehujhjqapnsg.supabase.co';
+// Supabase Cloud доступен через собственный HTTPS-шлюз на российском VPS.
+// Nginx проксирует только /auth/ и /rest/ в проект fejcgstgehujhjqapnsg.
+const SUPABASE_URL = 'https://api.dynamicprintcrm.ru';
 const SUPABASE_KEY = 'sb_publishable_aDrOUmn9DJ5pBEbrVDQoUw_xpwEKjLD';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
