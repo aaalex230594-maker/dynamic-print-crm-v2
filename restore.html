@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dynamic Print · Восстановление из бэкапа</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--border:#334155;--primary:#3b82f6;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+.wrap{max-width:900px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.3px;color:var(--muted)}
+input[type=file]{width:100%;padding:10px;border:1px dashed var(--border);border-radius:10px;background:transparent;color:var(--text);font-size:13px}
+label.row{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin:6px 0}
+label.row input{width:18px;height:18px;margin:0}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--border)}
+.tbl td{padding:6px 8px;border-bottom:1px solid var(--border)}
+.tbl td.num{text-align:right;font-weight:700}
+button{border:none;border-radius:10px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer;background:var(--primary);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.hint{font-size:12px;color:var(--muted);margin-top:8px}
+.warn{font-size:12px;color:var(--warning)}
+.err{color:var(--danger);font-size:13px;margin-top:8px}
+pre{background:#0b1220;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:12px;overflow:auto;max-height:260px;white-space:pre-wrap;word-break:break-word}
+.hidden{display:none!important}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;background:rgba(59,130,246,.15);color:var(--primary);margin-left:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Восстановление из бэкапа</h1>
+  <div class="sub">Конвертирует JSON-бэкап Dynamic Print CRM в SQL для Supabase. Ничего не изменяет сам — только готовит скрипт, который ты проверишь и выполнишь в SQL Editor.</div>
+  <div class="hint" style="margin:-12px 0 16px;">JSON содержит данные таблиц, но не логины/пароли Supabase Auth и не структуру БД. Для восстановления в новый пустой проект сначала примени схему (schema.sql или полный pg_dump).</div>
+
+  <div class="card">
+    <h2>1. Файл бэкапа</h2>
+    <input type="file" id="file" accept=".json,application/json" />
+    <div id="loadInfo" class="hint"></div>
+    <div id="loadError" class="err hidden"></div>
+  </div>
+
+  <div class="card hidden" id="tablesCard">
+    <h2>2. Что восстанавливать</h2>
+    <table class="tbl">
+      <thead><tr><th style="width:40px"></th><th>Таблица</th><th style="width:110px;text-align:right">Записей</th><th style="width:90px"></th></tr></thead>
+      <tbody id="tablesBody"></tbody>
+    </table>
+    <div class="hint">Порядок восстановления выставляется автоматически с учётом связей между таблицами.</div>
+  </div>
+
+  <div class="card hidden" id="optionsCard">
+    <h2>3. Параметры</h2>
+    <label class="row"><input type="checkbox" id="optTruncate" /> Очистить выбранные таблицы перед вставкой (<code>truncate</code>)</label>
+    <div class="warn" id="truncWarn" style="margin-left:26px">Осторожно: удалит текущие данные в этих таблицах.</div>
+    <label class="row"><input type="checkbox" id="optConflict" checked /> Пропускать уже существующие записи (<code>on conflict (id) do nothing</code>), кроме настроек расчёта — они обновляются из бэкапа</label>
+    <div class="hint">Если включена очистка, пропуск существующих не нужен — он отключится сам.</div>
+  </div>
+
+  <div class="card hidden" id="actionCard">
+    <button id="btnBuild">Сгенерировать SQL</button>
+    <span class="chip hidden" id="buildInfo"></span>
+    <div class="err hidden" id="buildError"></div>
+  </div>
+
+  <div class="card hidden" id="previewCard">
+    <h2>4. Предпросмотр</h2>
+    <pre id="preview"></pre>
+    <div class="hint">Полный скрипт скачается файлом.</div>
+  </div>
+</div>
+
+<script>
+const TABLE_ORDER = ['staff', 'clients', 'materials', 'services', 'order_templates', 'print_calc_settings', 'orders', 'order_items', 'logs', 'journal_logs', 'stock_logs', 'counter_readings'];
+const TRUNCATE_ORDER = ['logs', 'order_items', 'orders', 'order_templates', 'clients', 'materials', 'services', 'journal_logs', 'stock_logs', 'staff', 'counter_readings', 'print_calc_settings'];
+const SKIP_COLUMNS = { order_items: ['sum'] };
+// В новой базе после schema.sql строка id=1 уже существует со значениями по умолчанию.
+// Настройки расчёта из бэкапа должны заменять её, а не пропускаться.
+const UPSERT_TABLES = ['print_calc_settings'];
+const BATCH_SIZE = 100;
+
+let loaded = null;
+
+function sqlQuote(value) {
+  return "'" + String(value).replace(/'/g, "''") + "'";
+}
+
+function sqlLiteral(value) {
+  if (value === null || value === undefined) return 'NULL';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'NULL';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'object') return sqlQuote(JSON.stringify(value)) + '::jsonb';
+  return sqlQuote(String(value));
+}
+
+function tableColumns(table, rows) {
+  const skip = SKIP_COLUMNS[table] || [];
+  const cols = [];
+  const seen = new Set();
+  rows.forEach(row => {
+    Object.keys(row || {}).forEach(key => {
+      if (skip.indexOf(key) !== -1) return;
+      if (seen.has(key)) return;
+      seen.add(key);
+      cols.push(key);
+    });
+  });
+  return cols;
+}
+
+function buildInserts(table, rows, onConflict) {
+  const cols = tableColumns(table, rows);
+  if (!cols.length || !rows.length) return '';
+  const colList = cols.map(c => '"' + c + '"').join(', ');
+  let conflictClause = '';
+  if (onConflict) {
+    if (UPSERT_TABLES.indexOf(table) !== -1) {
+      const updateCols = cols.filter(c => c !== 'id');
+      conflictClause = updateCols.length
+        ? ' on conflict ("id") do update set ' + updateCols.map(c => '"' + c + '" = excluded."' + c + '"').join(', ')
+        : ' on conflict ("id") do nothing';
+    } else {
+      conflictClause = ' on conflict ("id") do nothing';
+    }
+  }
+  let out = '';
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    const chunk = rows.slice(i, i + BATCH_SIZE);
+    const values = chunk.map(row => '(' + cols.map(c => sqlLiteral(row ? row[c] : null)).join(', ') + ')').join(',\n');
+    out += 'insert into ' + table + ' (' + colList + ') values\n' + values + conflictClause + ';\n\n';
+  }
+  return out;
+}
+
+function buildSql(backup, selectedTables, options) {
+  const opts = options || {};
+  const lines = [];
+  lines.push('-- Dynamic Print CRM: восстановление из бэкапа');
+  if (backup && backup.exported_at) lines.push('-- данные на: ' + backup.exported_at);
+  lines.push('-- скрипт сформирован: ' + new Date().toISOString());
+  lines.push('');
+  if (opts.truncate) {
+    const toTruncate = TRUNCATE_ORDER.filter(t => selectedTables.indexOf(t) !== -1);
+    if (toTruncate.length) {
+      lines.push('-- очистка таблиц');
+      lines.push('truncate table ' + toTruncate.join(', ') + ' cascade;');
+      lines.push('');
+    }
+  }
+  lines.push('begin;');
+  lines.push('');
+  TABLE_ORDER.filter(t => selectedTables.indexOf(t) !== -1).forEach(table => {
+    const rows = (backup && backup.tables && backup.tables[table]) || [];
+    if (!rows.length) {
+      lines.push('-- ' + table + ': записей нет');
+      lines.push('');
+      return;
+    }
+    lines.push('-- ' + table + ': ' + rows.length + ' записей');
+    lines.push(buildInserts(table, rows, !!opts.onConflict && !opts.truncate));
+  });
+  lines.push('commit;');
+  return lines.join('\n');
+}
+
+function normalizeBackup(json) {
+  if (json && json.tables && typeof json.tables === 'object') return json;
+  const tables = {};
+  let found = 0;
+  TABLE_ORDER.forEach(t => {
+    if (Array.isArray(json && json[t])) { tables[t] = json[t]; found++; }
+  });
+  if (!found) return null;
+  return { exported_at: json.exported_at || null, tables: tables };
+}
+
+function $(id) { return document.getElementById(id); }
+
+function setLoadError(message) {
+  const el = $('loadError');
+  if (!el) return;
+  el.textContent = message || '';
+  el.classList.toggle('hidden', !message);
+}
+
+function renderTables(backup) {
+  const body = $('tablesBody');
+  if (!body) return;
+  body.innerHTML = '';
+  const present = TABLE_ORDER.filter(t => Array.isArray(backup.tables[t]));
+  present.forEach(table => {
+    const rows = backup.tables[table];
+    const skip = SKIP_COLUMNS[table] || [];
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td><input type="checkbox" data-table="' + table + '" checked /></td>'
+      + '<td>' + table + '</td>'
+      + '<td class="num">' + rows.length + '</td>'
+      + '<td>' + (skip.length ? '<span class="hint">без ' + skip.join(', ') + '</span>' : '') + '</td>';
+    body.appendChild(tr);
+  });
+  $('tablesCard').classList.remove('hidden');
+  $('optionsCard').classList.remove('hidden');
+  $('actionCard').classList.remove('hidden');
+  $('previewCard').classList.add('hidden');
+}
+
+function selectedTables() {
+  const boxes = document.querySelectorAll('#tablesBody input[data-table]');
+  const list = [];
+  for (let i = 0; i < boxes.length; i++) {
+    if (boxes[i].checked) list.push(boxes[i].getAttribute('data-table'));
+  }
+  return list;
+}
+
+function handleFile(file) {
+  setLoadError('');
+  $('buildError') && $('buildError').classList.add('hidden');
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const json = JSON.parse(String(reader.result));
+      const backup = normalizeBackup(json);
+      if (!backup) throw new Error('В файле не найдены таблицы бэкапа');
+      loaded = { backup: backup, fileName: file.name };
+      const total = TABLE_ORDER.reduce((acc, t) => acc + ((backup.tables[t] || []).length), 0);
+      $('loadInfo').textContent = 'Загружено: ' + file.name + ' · таблиц: ' + Object.keys(backup.tables).length + ' · записей: ' + total;
+      renderTables(backup);
+    } catch (e) {
+      loaded = null;
+      $('tablesCard').classList.add('hidden');
+      $('optionsCard').classList.add('hidden');
+      $('actionCard').classList.add('hidden');
+      $('previewCard').classList.add('hidden');
+      setLoadError('Не удалось прочитать бэкап: ' + (e && e.message ? e.message : e));
+    }
+  };
+  reader.onerror = () => setLoadError('Не удалось прочитать файл');
+  reader.readAsText(file);
+}
+
+function download(name, text) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function onBuild() {
+  const errEl = $('buildError');
+  if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+  if (!loaded) {
+    if (errEl) { errEl.textContent = 'Сначала загрузи файл бэкапа'; errEl.classList.remove('hidden'); }
+    return;
+  }
+  const tables = selectedTables();
+  if (!tables.length) {
+    if (errEl) { errEl.textContent = 'Выбери хотя бы одну таблицу'; errEl.classList.remove('hidden'); }
+    return;
+  }
+  const opts = {
+    truncate: !!($('optTruncate') && $('optTruncate').checked),
+    onConflict: !!($('optConflict') && $('optConflict').checked)
+  };
+  const sql = buildSql(loaded.backup, tables, opts);
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+  download('dynamic_print_restore_' + stamp + '.sql', sql);
+  const info = $('buildInfo');
+  if (info) {
+    info.textContent = 'Готово: ' + tables.length + ' табл., ' + sql.split('\n').length + ' строк SQL';
+    info.classList.remove('hidden');
+  }
+  const preview = $('preview');
+  if (preview) preview.textContent = sql.slice(0, 4000) + (sql.length > 4000 ? '\n… (полный текст в файле)' : '');
+  $('previewCard').classList.remove('hidden');
+}
+
+if (typeof document !== 'undefined' && document.getElementById) {
+  const fileInput = $('file');
+  if (fileInput) fileInput.addEventListener('change', e => handleFile(e.target.files && e.target.files[0]));
+  const btn = $('btnBuild');
+  if (btn) btn.addEventListener('click', onBuild);
+  const trunc = $('optTruncate');
+  if (trunc) trunc.addEventListener('change', () => {
+    const warn = $('truncWarn');
+    if (warn) warn.classList.toggle('hidden', !trunc.checked);
+    const conf = $('optConflict');
+    if (conf) conf.disabled = trunc.checked;
+  });
+  const warnEl = $('truncWarn');
+  if (warnEl) warnEl.classList.add('hidden');
+}
+</script>
+</body>
+</html>

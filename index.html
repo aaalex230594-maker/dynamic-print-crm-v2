@@ -617,7 +617,8 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     </div>
     <div class="card" style="margin-top:12px;">
       <h3 style="margin-top:0">Резервная копия</h3>
-      <p style="font-size:12px;color:var(--muted); margin-top:-4px;">Скачивает все данные одним файлом: заказы, позиции, клиентов, склад, услуги, сотрудников, журналы.</p>
+      <p style="font-size:12px;color:var(--muted); margin-top:-4px;">Скачивает данные всех таблиц одним JSON-файлом: заказы, позиции, клиентов, склад, услуги, сотрудников, журналы и настройки расчёта.</p>
+      <p style="font-size:12px;color:var(--muted);">Это резервная копия данных, а не всей базы: логины/пароли и структура БД в JSON не входят. Для полного дампа используй <b>backup_full.cmd</b> в папке проекта.</p>
       <button class="btn btn-primary" style="width:100%" id="btnBackup" onclick="downloadBackup()">💾 Скачать бэкап</button>
       <div id="backupStatus" style="font-size:12px;color:var(--muted); margin-top:8px; line-height:1.4;"></div>
     </div>
@@ -4899,10 +4900,10 @@ async function fetchAllRows(table) {
 async function downloadBackup() {
   const btn = document.getElementById('btnBackup');
   const statusEl = document.getElementById('backupStatus');
-  const tables = ['orders', 'order_items', 'logs', 'clients', 'materials', 'services', 'staff', 'order_templates', 'journal_logs', 'stock_logs', 'counter_readings'];
+    const tables = ['orders', 'order_items', 'logs', 'clients', 'materials', 'services', 'staff', 'order_templates', 'journal_logs', 'stock_logs', 'counter_readings', 'print_calc_settings'];
   if (btn) { btn.disabled = true; btn.textContent = 'Собираю данные...'; }
   try {
-    const backup = { app: 'Dynamic Print CRM', exported_at: new Date().toISOString(), counts: {}, tables: {} };
+    const backup = { app: 'Dynamic Print CRM', exported_at: new Date().toISOString(), format_version: 2, counts: {}, tables: {} };
     for (const t of tables) {
       if (statusEl) statusEl.textContent = 'Загрузка: ' + t + '…';
       let rows;
