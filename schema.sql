@@ -732,3 +732,628 @@ CREATE TRIGGER trg_guard_production_order_update BEFORE UPDATE ON public.orders 
 insert into public."print_calc_settings" ("id") values (1) on conflict ("id") do nothing;
 
 commit;
+
+-- ============================================================
+-- v48: упрощение публичного трекинга + роль бухгалтера
+-- ============================================================
+
+-- v48: упрощение публичного трекинга + роль бухгалтера
+-- Идемпотентно: можно применять повторно. Схема данных/таблицы не меняются.
+
+-- 1. Публичный трекинг показывает клиенту только три этапа:
+--    В работе / Готов / Отдан. Внутренние статусы (new, in_work, post,
+--    stop, а также смешанные заказы) нормализуются в 'in_queue'.
+CREATE OR REPLACE FUNCTION public.get_order_tracking(p_number text)
+ RETURNS TABLE(status text, due_date date, due_time time without time zone, manager text, client_name text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select
+    case
+      when o.status = 'issued' then 'issued'
+      when o.status = 'ready' then 'ready'
+      else 'in_queue'
+    end as status,
+    o.due_date,
+    o.due_time,
+    o.manager,
+    c.name
+  from public.orders o
+  left join public.clients c on c.id = o.client_id
+  where o.number = p_number
+  limit 1;
+$function$;
+
+revoke execute on function public.get_order_tracking(text) from public;
+grant execute on function public.get_order_tracking(text) to "anon", "authenticated", "service_role";
+
+-- 2. Бухгалтеру нужно только чтение для загрузки интерфейса.
+--    Записи/изменения в этих таблицах ему не разрешаются.
+drop policy if exists "accountant read order_templates" on public.order_templates;
+create policy "accountant read order_templates" on public.order_templates
+  as permissive for select to "authenticated"
+  using (public.current_staff_role() = 'accountant');
+
+drop policy if exists "accountant read services" on public.services;
+create policy "accountant read services" on public.services
+  as permissive for select to "authenticated"
+  using (public.current_staff_role() = 'accountant');
+
+drop policy if exists "accountant read print_calc_settings" on public.print_calc_settings;
+create policy "accountant read print_calc_settings" on public.print_calc_settings
+  as permissive for select to "authenticated"
+  using (public.current_staff_role() = 'accountant');
+
+drop policy if exists "accountant read counter_readings" on public.counter_readings;
+create policy "accountant read counter_readings" on public.counter_readings
+  as permissive for select to "authenticated"
+  using (public.current_staff_role() = 'accountant');
+
+-- 3. Безопасная отметка оплаты. Меняет ТОЛЬКО orders.is_paid и пишет запись
+--    в журнал. Не даёт бухгалтеру менять цены/состав/статусы и т.п.
+CREATE OR REPLACE FUNCTION public.set_order_paid(p_order_id uuid, p_is_paid boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_role text;
+  v_order public.orders%rowtype;
+  v_author text;
+begin
+  v_role := public.current_staff_role();
+  if v_role is null or v_role not in ('admin', 'boss', 'manager', 'accountant') then
+    raise exception 'Недостаточно прав для изменения статуса оплаты'
+      using errcode = '42501';
+  end if;
+
+  select * into v_order
+  from public.orders
+  where id = p_order_id
+  for update;
+
+  if not found then
+    raise exception 'Заказ не найден' using errcode = 'P0002';
+  end if;
+
+  if v_order.is_paid is not distinct from p_is_paid then
+    return;
+  end if;
+
+  update public.orders
+  set is_paid = p_is_paid
+  where id = p_order_id;
+
+  select s.name into v_author
+  from public.staff s
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (auth.jwt() ->> 'email' is not null
+         and s.email is not null
+         and lower(s.email) = lower(auth.jwt() ->> 'email'))
+  order by
+    (auth.jwt() ->> 'email' is not null and s.email is not null
+      and lower(s.email) = lower(auth.jwt() ->> 'email')) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
+  limit 1;
+
+  insert into public.journal_logs(log_text, author_name)
+  values (
+    'Заказ №' || v_order.number || ' отмечен как ' ||
+      case when p_is_paid then 'ОПЛАЧЕН' else 'НЕ ОПЛАЧЕН' end,
+    coalesce(v_author, v_role, 'Система')
+  );
+end;
+$function$;
+
+revoke execute on function public.set_order_paid(uuid, boolean) from public, "anon";
+grant execute on function public.set_order_paid(uuid, boolean) to "authenticated", "service_role";
+
+
+-- ============================================================
+-- v50_atomic_orders_stock.sql
+-- ============================================================
+-- v50: атомарное сохранение заказа и складских операций.
+-- Только функции/права, схема таблиц не меняется. Идемпотентно.
+
+begin;
+
+-- Статус заказа повторяет актуальную логику CRM (v45): частичный СТОП и
+-- смешанные статусы дают in_queue; все готовы -> ready; все отданы -> issued;
+-- все остановлены -> stop; все новые -> new.
+CREATE OR REPLACE FUNCTION public.recalc_order_status(p_order_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_total int;
+  v_issued int;
+  v_ready int;
+  v_stop int;
+  v_new int;
+  v_status text;
+begin
+  select
+    count(*),
+    count(*) filter (where status = 'issued'),
+    count(*) filter (where status = 'ready'),
+    count(*) filter (where status = 'stop'),
+    count(*) filter (where status = 'new')
+  into v_total, v_issued, v_ready, v_stop, v_new
+  from public.order_items
+  where order_id = p_order_id;
+
+  if v_total = 0 then v_status := 'new';
+  elsif v_stop = v_total then v_status := 'stop';
+  elsif v_issued = v_total then v_status := 'issued';
+  elsif v_ready = v_total then v_status := 'ready';
+  elsif v_new = v_total then v_status := 'new';
+  else v_status := 'in_queue';
+  end if;
+
+  update public.orders
+  set status = v_status
+  where id = p_order_id
+    and status is distinct from v_status;
+end;
+$function$;
+
+-- Атомарно сохранить заказ и полностью заменить его позиции.
+-- При любой ошибке транзакция откатывается целиком: старые позиции остаются.
+CREATE OR REPLACE FUNCTION public.save_order_atomic(
+  p_order_id uuid,
+  p_order jsonb,
+  p_items jsonb,
+  p_log text default null
+)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_role text;
+  v_author text;
+  v_order_id uuid;
+  v_old_status text;
+  v_new_status text;
+  v_number text;
+  v_was_update boolean := p_order_id is not null;
+begin
+  v_role := public.current_staff_role();
+  if v_role is null or v_role not in ('admin', 'boss', 'manager') then
+    raise exception 'Недостаточно прав для сохранения заказа' using errcode = '42501';
+  end if;
+  if p_order is null or jsonb_typeof(p_order) <> 'object' then
+    raise exception 'Некорректные данные заказа';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Заказ должен содержать хотя бы одну позицию';
+  end if;
+  v_number := nullif(btrim(coalesce(p_order->>'number', '')), '');
+  if v_number is null then raise exception 'Введите номер заказа'; end if;
+  if exists (select 1 from jsonb_array_elements(p_items) e where coalesce(btrim(e->>'item_name'), '') = '') then
+    raise exception 'В одной из позиций не заполнено название изделия';
+  end if;
+
+  select s.name into v_author
+  from public.staff s
+  left join auth.users u on u.id = auth.uid()
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (u.email is not null and s.email is not null and lower(s.email) = lower(u.email))
+  order by
+    (u.email is not null and s.email is not null and lower(s.email) = lower(u.email)) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
+  limit 1;
+  v_author := coalesce(nullif(btrim(v_author), ''), v_role, 'Система');
+
+  if v_was_update then
+    select status into v_old_status
+    from public.orders
+    where id = p_order_id
+    for update;
+    if not found then raise exception 'Заказ не найден'; end if;
+    update public.orders set
+      number = v_number,
+      client_id = nullif(p_order->>'client_id', '')::uuid,
+      manager = p_order->>'manager',
+      due_date = nullif(p_order->>'due_date', '')::date,
+      due_time = nullif(p_order->>'due_time', '')::time,
+      comment = nullif(p_order->>'comment', '')
+    where id = p_order_id;
+    v_order_id := p_order_id;
+  else
+    insert into public.orders (number, client_id, manager, due_date, due_time, comment, status)
+    values (
+      v_number,
+      nullif(p_order->>'client_id', '')::uuid,
+      p_order->>'manager',
+      nullif(p_order->>'due_date', '')::date,
+      nullif(p_order->>'due_time', '')::time,
+      nullif(p_order->>'comment', ''),
+      'new'
+    )
+    returning id, status into v_order_id, v_old_status;
+  end if;
+
+  delete from public.order_items where order_id = v_order_id;
+
+  insert into public.order_items (
+    order_id, seq, item_name, format, color, material_id, material_manual,
+    qty, price, spent_sheets, run_sheets, calc_snapshot, paper_deducted,
+    item_type, status, comment, is_delivered, price_override, printer_name, services
+  )
+  select
+    v_order_id,
+    x.ord::integer,
+    btrim(x.j->>'item_name'),
+    nullif(x.j->>'format', ''),
+    nullif(x.j->>'color', ''),
+    nullif(x.j->>'material_id', '')::uuid,
+    nullif(x.j->>'material_manual', ''),
+    greatest(0, coalesce((x.j->>'qty')::integer, 0)),
+    greatest(0, coalesce((x.j->>'price')::numeric, 0)),
+    greatest(0, coalesce((x.j->>'spent_sheets')::integer, 0)),
+    greatest(0, coalesce((x.j->>'run_sheets')::integer, 0)),
+    case when x.j ? 'calc_snapshot' then x.j->'calc_snapshot' else null end,
+    coalesce((x.j->>'paper_deducted')::boolean, false),
+    coalesce(nullif(x.j->>'item_type', ''), 'own'),
+    coalesce(nullif(x.j->>'status', ''), 'new'),
+    nullif(x.j->>'comment', ''),
+    coalesce((x.j->>'is_delivered')::boolean, false),
+    nullif(x.j->>'price_override', '')::numeric,
+    nullif(x.j->>'printer_name', ''),
+    case when jsonb_typeof(x.j->'services') = 'array' then x.j->'services' else '[]'::jsonb end
+  from jsonb_array_elements(p_items) with ordinality as x(j, ord);
+
+  if nullif(btrim(coalesce(p_log, '')), '') is not null then
+    insert into public.journal_logs (log_text, author_name) values (p_log, v_author);
+  end if;
+
+  perform public.recalc_order_status(v_order_id);
+  select status into v_new_status from public.orders where id = v_order_id;
+  if v_was_update and v_new_status is distinct from v_old_status then
+    insert into public.journal_logs (log_text, author_name)
+    values (
+      'Статус заказа №' || v_number || ': ' || coalesce(v_old_status, '—') || ' → ' || v_new_status,
+      v_author
+    );
+  end if;
+  return v_order_id;
+end;
+$function$;
+
+-- Смена статуса позиции + списание бумаги при печати + журнал + статус заказа.
+CREATE OR REPLACE FUNCTION public.change_order_item_status_atomic(
+  p_item_id uuid,
+  p_new_status text,
+  p_printer_name text default null,
+  p_use_sheets boolean default false,
+  p_sheets numeric default null
+)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_role text;
+  v_author text;
+  v_item public.order_items%rowtype;
+  v_order public.orders%rowtype;
+  v_mat public.materials%rowtype;
+  v_sheets numeric;
+  v_new_paper boolean;
+  v_new_spent integer;
+  v_old_order_status text;
+  v_new_order_status text;
+  v_from_label text;
+  v_to_label text;
+begin
+  v_role := public.current_staff_role();
+  if v_role is null or v_role not in ('admin', 'boss', 'manager', 'production') then
+    raise exception 'Недостаточно прав для изменения статуса позиции' using errcode = '42501';
+  end if;
+  if p_new_status is null or p_new_status not in ('new', 'in_queue', 'in_work', 'post', 'ready', 'issued', 'stop') then
+    raise exception 'Недопустимый статус позиции';
+  end if;
+
+  select * into v_item from public.order_items where id = p_item_id for update;
+  if not found then raise exception 'Позиция заказа не найдена'; end if;
+  select * into v_order from public.orders where id = v_item.order_id for update;
+  if not found then raise exception 'Заказ не найден'; end if;
+  if v_item.item_type = 'sub' and p_new_status = 'in_work' then
+    raise exception 'Для переразмещения нет статуса "В печати"';
+  end if;
+  if v_item.item_type = 'sub' and not coalesce(v_item.is_delivered, false) and p_new_status in ('post', 'ready', 'issued') then
+    raise exception 'Сначала отметьте "Привезли", чтобы сменить статус';
+  end if;
+
+  select s.name into v_author
+  from public.staff s
+  left join auth.users u on u.id = auth.uid()
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (u.email is not null and s.email is not null and lower(s.email) = lower(u.email))
+  order by
+    (u.email is not null and s.email is not null and lower(s.email) = lower(u.email)) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
+  limit 1;
+  v_author := coalesce(nullif(btrim(v_author), ''), v_role, 'Система');
+
+  v_sheets := case when p_use_sheets then coalesce(p_sheets, 0) else coalesce(v_item.spent_sheets, 0) end;
+  v_new_paper := v_item.paper_deducted;
+  v_new_spent := coalesce(v_item.spent_sheets, 0);
+
+  if p_new_status in ('in_work', 'post', 'ready', 'issued')
+     and not v_item.paper_deducted
+     and v_item.material_id is not null
+     and (v_sheets > 0 or p_use_sheets) then
+    v_new_spent := v_sheets::integer;
+    if v_sheets > 0 then
+      select * into v_mat from public.materials where id = v_item.material_id for update;
+      if not found then raise exception 'Материал позиции не найден на складе'; end if;
+      if coalesce(v_mat.qty, 0) < v_sheets then
+        raise exception 'Недостаточно материала "%": в наличии %, требуется %', v_mat.name, v_mat.qty, v_sheets;
+      end if;
+      update public.materials set qty = qty - v_sheets where id = v_mat.id;
+      insert into public.stock_logs (material_id, material_name, order_id, order_number, qty, author_name, unit)
+      values (v_mat.id, v_mat.name, v_order.id, v_order.number, v_sheets, v_author, coalesce(v_mat.unit, 'лист'));
+      v_new_paper := true;
+    end if;
+  end if;
+
+  v_old_order_status := v_order.status;
+  v_from_label := case p_new_status when 'new' then 'Согласование' when 'in_queue' then 'В работу' when 'in_work' then 'В печати' when 'post' then 'Постобработка' when 'ready' then 'Готов' when 'issued' then 'Отдан' when 'stop' then 'СТОП' else p_new_status end;
+  -- label для прежнего статуса используем из исходной записи
+  v_to_label := case v_item.status when 'new' then 'Согласование' when 'in_queue' then 'В работу' when 'in_work' then 'В печати' when 'post' then 'Постобработка' when 'ready' then 'Готов' when 'issued' then 'Отдан' when 'stop' then 'СТОП' else v_item.status end;
+
+  update public.order_items set
+    status = p_new_status,
+    paper_deducted = v_new_paper,
+    spent_sheets = v_new_spent,
+    printer_name = case when p_new_status = 'in_work' and nullif(btrim(coalesce(p_printer_name, '')), '') is not null then p_printer_name else printer_name end
+  where id = v_item.id;
+
+  insert into public.journal_logs (log_text, author_name)
+  values (
+    'Заказ №' || v_order.number || ', позиция "' || v_item.item_name || '": ' || v_to_label || ' → ' || v_from_label ||
+      case when p_new_status = 'in_work' and nullif(btrim(coalesce(p_printer_name, '')), '') is not null then ' (Печатник: ' || p_printer_name || ')' else '' end,
+    v_author
+  );
+
+  perform public.recalc_order_status(v_item.order_id);
+  select status into v_new_order_status from public.orders where id = v_item.order_id;
+  if v_new_order_status is distinct from v_old_order_status then
+    insert into public.journal_logs (log_text, author_name)
+    values (
+      'Статус заказа №' || v_order.number || ': ' || coalesce(v_old_order_status, '—') || ' → ' || v_new_order_status,
+      v_author
+    );
+  end if;
+
+  return jsonb_build_object(
+    'item_id', v_item.id,
+    'order_id', v_item.order_id,
+    'status', p_new_status,
+    'order_status', v_new_order_status,
+    'spent_sheets', v_new_spent,
+    'paper_deducted', v_new_paper
+  );
+end;
+$function$;
+
+-- Атомарное списание брака: склад + stock_logs + journal_logs одной транзакцией.
+CREATE OR REPLACE FUNCTION public.confirm_defect_atomic(
+  p_item_id uuid,
+  p_qty numeric,
+  p_reason text default null
+)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_role text;
+  v_author text;
+  v_item public.order_items%rowtype;
+  v_order public.orders%rowtype;
+  v_mat public.materials%rowtype;
+  v_unit text;
+begin
+  v_role := public.current_staff_role();
+  if v_role is null or v_role not in ('admin', 'boss', 'production') then
+    raise exception 'Недостаточно прав для фиксации брака' using errcode = '42501';
+  end if;
+  if p_qty is null or p_qty <= 0 then raise exception 'Количество брака должно быть больше 0'; end if;
+
+  select * into v_item from public.order_items where id = p_item_id for update;
+  if not found then raise exception 'Позиция заказа не найдена'; end if;
+  select * into v_order from public.orders where id = v_item.order_id;
+  if not found then raise exception 'Заказ не найден'; end if;
+  if v_item.material_id is null then raise exception 'У позиции не выбран материал со склада'; end if;
+  select * into v_mat from public.materials where id = v_item.material_id for update;
+  if not found then raise exception 'Материал не найден на складе'; end if;
+  if coalesce(v_mat.qty, 0) < p_qty then
+    raise exception 'Недостаточно материала "%": в наличии %, требуется брак %', v_mat.name, v_mat.qty, p_qty;
+  end if;
+
+  select s.name into v_author
+  from public.staff s
+  left join auth.users u on u.id = auth.uid()
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (u.email is not null and s.email is not null and lower(s.email) = lower(u.email))
+  order by
+    (u.email is not null and s.email is not null and lower(s.email) = lower(u.email)) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
+  limit 1;
+  v_author := coalesce(nullif(btrim(v_author), ''), v_role, 'Система');
+  v_unit := coalesce(v_mat.unit, 'лист');
+
+  update public.materials set qty = qty - p_qty where id = v_mat.id;
+  insert into public.stock_logs (material_id, material_name, order_id, order_number, qty, author_name, unit)
+  values (v_mat.id, v_mat.name, v_order.id, 'Брак №' || v_order.number, p_qty, v_author, v_unit);
+  insert into public.journal_logs (log_text, author_name)
+  values (
+    'Брак по заказу №' || v_order.number || ', позиция "' || v_item.item_name || '": списано ' || p_qty || ' ' || v_unit || ' ("' || v_mat.name || '")' ||
+      case when nullif(btrim(coalesce(p_reason, '')), '') is not null then ' · Причина: ' || btrim(p_reason) else '' end,
+    v_author
+  );
+  return jsonb_build_object('material_id', v_mat.id, 'qty', p_qty, 'unit', v_unit);
+end;
+$function$;
+
+-- Атомарная инвентаризация: пересчёт от текущего остатка под блокировкой строки.
+CREATE OR REPLACE FUNCTION public.save_inventory_atomic(
+  p_material_id uuid,
+  p_mode text,
+  p_value numeric
+)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_role text;
+  v_author text;
+  v_mat public.materials%rowtype;
+  v_delta numeric;
+  v_new numeric;
+begin
+  v_role := public.current_staff_role();
+  if v_role is null or v_role not in ('admin', 'boss', 'manager', 'production') then
+    raise exception 'Недостаточно прав для инвентаризации' using errcode = '42501';
+  end if;
+  if p_mode not in ('actual', 'delta') then raise exception 'Неизвестный режим инвентаризации'; end if;
+  if p_value is null or p_value = 'NaN'::numeric then raise exception 'Укажите корректное количество'; end if;
+
+  select * into v_mat from public.materials where id = p_material_id for update;
+  if not found then raise exception 'Материал не найден'; end if;
+  if p_mode = 'actual' then
+    if p_value < 0 then raise exception 'Фактический остаток не может быть отрицательным'; end if;
+    v_new := p_value;
+    v_delta := v_new - coalesce(v_mat.qty, 0);
+  else
+    if p_value = 0 then raise exception 'Введите ненулевой приход/расход'; end if;
+    v_delta := p_value;
+    v_new := coalesce(v_mat.qty, 0) + v_delta;
+    if v_new < 0 then raise exception 'Итоговый остаток не может быть отрицательным'; end if;
+  end if;
+  if v_delta = 0 then
+    return jsonb_build_object('changed', false, 'qty', v_new);
+  end if;
+
+  select s.name into v_author
+  from public.staff s
+  left join auth.users u on u.id = auth.uid()
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (u.email is not null and s.email is not null and lower(s.email) = lower(u.email))
+  order by
+    (u.email is not null and s.email is not null and lower(s.email) = lower(u.email)) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
+  limit 1;
+  v_author := coalesce(nullif(btrim(v_author), ''), v_role, 'Система');
+
+  update public.materials set qty = v_new where id = v_mat.id;
+  insert into public.stock_logs (material_id, material_name, order_number, qty, author_name, unit)
+  values (v_mat.id, v_mat.name, 'Инвентаризация', v_delta, v_author, coalesce(v_mat.unit, 'лист'));
+  return jsonb_build_object('changed', true, 'qty', v_new, 'delta', v_delta);
+end;
+$function$;
+
+revoke execute on function public.save_order_atomic(uuid, jsonb, jsonb, text) from public, "anon";
+grant execute on function public.save_order_atomic(uuid, jsonb, jsonb, text) to "authenticated", "service_role";
+revoke execute on function public.change_order_item_status_atomic(uuid, text, text, boolean, numeric) from public, "anon";
+grant execute on function public.change_order_item_status_atomic(uuid, text, text, boolean, numeric) to "authenticated", "service_role";
+revoke execute on function public.confirm_defect_atomic(uuid, numeric, text) from public, "anon";
+grant execute on function public.confirm_defect_atomic(uuid, numeric, text) to "authenticated", "service_role";
+revoke execute on function public.save_inventory_atomic(uuid, text, numeric) from public, "anon";
+grant execute on function public.save_inventory_atomic(uuid, text, numeric) to "authenticated", "service_role";
+
+-- Сохраняем прежние права recalc_order_status (сигнатура та же).
+grant execute on function public.recalc_order_status(uuid) to "authenticated", "service_role";
+
+commit;
+
+
+-- ============================================================
+-- v50_machine_counters.sql
+-- ============================================================
+-- v50: показания счётчиков по двум машинам.
+-- Старые записи автоматически становятся показаниями машины №1.
+-- Идемпотентно; данные не удаляются.
+
+begin;
+
+alter table public.counter_readings
+  add column if not exists machine_no smallint not null default 1;
+
+do $do$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'counter_readings_machine_no_check'
+      and conrelid = 'public.counter_readings'::regclass
+  ) then
+    alter table public.counter_readings
+      add constraint counter_readings_machine_no_check check (machine_no between 1 and 20);
+  end if;
+end
+$do$;
+
+create index if not exists idx_counter_readings_machine_read
+  on public.counter_readings (machine_no, read_at, created_at);
+
+commit;
+
+
+-- ============================================================
+-- v50_service_flex.sql
+-- ============================================================
+-- v50: гибкие типы услуг — цена × количество, фиксированная сумма,
+-- процент от стоимости изделия; необязательная минимальная сумма.
+-- Старые услуги автоматически становятся типом 'unit'. Данные не удаляются.
+
+begin;
+
+alter table public.services
+  add column if not exists calc_type text not null default 'unit';
+alter table public.services
+  add column if not exists min_amount numeric not null default 0;
+
+do $do$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'services_calc_type_check'
+      and conrelid = 'public.services'::regclass
+  ) then
+    alter table public.services
+      add constraint services_calc_type_check check (calc_type in ('unit', 'fixed', 'percent'));
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'services_min_amount_check'
+      and conrelid = 'public.services'::regclass
+  ) then
+    alter table public.services
+      add constraint services_min_amount_check check (min_amount >= 0);
+  end if;
+end
+$do$;
+
+commit;
+
