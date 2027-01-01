@@ -64,6 +64,13 @@ header p{margin:4px 0 0;font-size:12px;opacity:.9}
 .header-actions{display:flex;gap:5px;align-items:center}
 .logout-btn,.theme-btn{background:rgba(255,255,255,.2);border:none;color:#fff;padding:4px 8px;border-radius:6px;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .theme-btn{padding:4px 6px;font-size:16px}
+.snow-btn{transition:background .2s, box-shadow .2s, transform .2s}
+.snow-btn[aria-pressed="true"]{background:rgba(255,255,255,.42);box-shadow:0 0 0 2px rgba(255,255,255,.3), 0 0 12px rgba(191,219,254,.8);transform:scale(1.04)}
+#snowLayer{position:fixed;inset:0;z-index:19;display:none;overflow:hidden;pointer-events:none;user-select:none}
+.snowflake{position:absolute;top:-10vh;line-height:1;color:#fff;text-shadow:0 0 6px rgba(147,197,253,.8);pointer-events:none;animation-name:snowFall;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
+[data-theme="light"] .snowflake{color:#60a5fa;text-shadow:0 0 3px rgba(255,255,255,.85)}
+@keyframes snowFall{0%{transform:translate3d(0,-10vh,0) rotate(0deg)}100%{transform:translate3d(var(--drift,20px),110vh,0) rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.snowflake{animation:none !important;top:var(--rest-top,30vh) !important}}
 
 .container{max-width:1100px;margin:0 auto;padding:14px}
 .toolbar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
@@ -408,11 +415,14 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     </div>
     <div class="header-actions">
       <button class="theme-btn" id="themeToggleBtn" onclick="toggleTheme()">🌙</button>
+      <button class="theme-btn snow-btn" id="snowToggleBtn" onclick="toggleSnow()" aria-label="Включить снежинки" aria-pressed="false" title="Включить снежинки">❄</button>
       <button class="logout-btn" onclick="logout()">Выйти</button>
     </div>
   </div>
   <p id="headerSummary">Загрузка...</p>
 </header>
+
+<div id="snowLayer" aria-hidden="true"></div>
 
 <div class="container hidden" id="mainContainer">
   <div class="staff-bar" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;background:var(--card);padding:10px;border-radius:12px;border:1px solid var(--border)">
@@ -1178,6 +1188,8 @@ async function supabaseReadWithRetry(factory, label = '', options = {}) {
 
 const THEME_KEY = 'print_crm_theme';
 const LOGO_EASTER_EGG_KEY = 'dp_dynamo_logo_active';
+const SNOW_KEY = 'print_crm_snow';
+let snowEnabled = false;
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [], counterReadings: [], calcSettings: null };
 // Счётчики двух машин. Старые записи без machine_no считаются машиной №1.
@@ -1623,6 +1635,61 @@ function toggleTheme() {
   }
 }
 
+function snowIsEnabled() {
+  try { return localStorage.getItem(SNOW_KEY) === 'on'; } catch (e) { return snowEnabled; }
+}
+
+function applySnow(enabled) {
+  snowEnabled = !!enabled;
+  const layer = document.getElementById('snowLayer');
+  const btn = document.getElementById('snowToggleBtn');
+  if (btn) {
+    btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    const text = enabled ? 'Выключить снежинки' : 'Включить снежинки';
+    btn.title = text;
+    btn.setAttribute('aria-label', text);
+  }
+  if (!layer) return;
+  if (!enabled) {
+    layer.innerHTML = '';
+    layer.style.display = 'none';
+    return;
+  }
+  layer.style.display = 'block';
+  layer.innerHTML = '';
+  const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const count = reducedMotion ? 18 : (window.innerWidth < 640 ? 26 : 40);
+  const symbols = ['❄', '❅', '❆'];
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) {
+    const flake = document.createElement('span');
+    flake.className = 'snowflake';
+    flake.setAttribute('aria-hidden', 'true');
+    flake.textContent = symbols[Math.floor(Math.random() * symbols.length)];
+    const size = 10 + Math.random() * 16;
+    flake.style.left = (Math.random() * 100).toFixed(2) + '%';
+    flake.style.fontSize = size.toFixed(1) + 'px';
+    flake.style.opacity = (0.45 + Math.random() * 0.45).toFixed(2);
+    if (!reducedMotion) {
+      flake.style.animationDuration = (7 + Math.random() * 9).toFixed(1) + 's';
+      flake.style.animationDelay = (-Math.random() * 14).toFixed(2) + 's';
+      flake.style.setProperty('--drift', (Math.random() * 160 - 80).toFixed(0) + 'px');
+    } else {
+      flake.style.setProperty('--rest-top', (4 + Math.random() * 90).toFixed(1) + 'vh');
+    }
+    frag.appendChild(flake);
+  }
+  layer.appendChild(frag);
+}
+
+function initSnow() { applySnow(snowIsEnabled()); }
+
+function toggleSnow() {
+  const next = !snowIsEnabled();
+  try { localStorage.setItem(SNOW_KEY, next ? 'on' : 'off'); } catch (e) {}
+  applySnow(next);
+}
+
 function checkLogoTimer() { clearTimeout(logoTimer); logoTimer = setTimeout(() => { logoClickCount = 0; }, 2000); }
 function handleLogoClick() { logoClickCount++; checkLogoTimer(); if (logoClickCount >= 5) { toggleDynamoLogo(); logoClickCount = 0; clearTimeout(logoTimer); } }
 function toggleDynamoLogo() { const currentSrc = localStorage.getItem(LOGO_EASTER_EGG_KEY) === 'true'; const newState = !currentSrc; localStorage.setItem(LOGO_EASTER_EGG_KEY, newState); applyLogoSrc(); }
@@ -1632,7 +1699,7 @@ function applyLogoSrc() {
   if (logoEl) { logoEl.src = isDynamo ? LOGO_DYNAMO : LOGO_DEFAULT; if (isDynamo) logoEl.style.filter = 'drop-shadow(0 0 4px rgba(255,255,255,0.5))'; else logoEl.style.filter = 'none'; }
 }
 
-initTheme(); applyLogoSrc(); applyOrdersScale(); applyOrdersView();
+initTheme(); initSnow(); applyLogoSrc(); applyOrdersScale(); applyOrdersView();
 
 function maskDate(input) { let val = input.value.replace(/\D/g, ''); if (val.length > 8) val = val.slice(0, 8); let formatted = ''; if (val.length > 0) formatted += val.slice(0, 2); if (val.length > 2) formatted += '.' + val.slice(2, 4); if (val.length > 4) formatted += '.' + val.slice(4, 8); input.value = formatted; }
 function syncDatePicker(picker) { if (!picker.value) return; const parts = picker.value.split('-'); document.getElementById('ordDueDate').value = `${parts[2]}.${parts[1]}.${parts[0]}`; }
