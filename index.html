@@ -1208,6 +1208,7 @@ let chartManagersInstance = null;
 let chartStatusesInstance = null;
 let chartProductsInstance = null;
 let chartServicesInstance = null;
+let analyticsActiveTab = 'overview';
 let logoClickCount = 0;
 let logoTimer = null;
 let autoRefreshInterval = null;
@@ -2943,10 +2944,35 @@ function analyticsRoleContext() {
 }
 
 function scopeOrdersForAnalytics(orders) {
-  const ctx = analyticsRoleContext();
-  // Менеджер видит денежные показатели только по своим заказам.
-  if (ctx.isManager) return (orders || []).filter(o => o.manager === state.user.name);
+  // v51: общая сводка по компании доступна всем аналитическим ролям.
+  // Детальная разбивка по менеджерам отдельно ограничена canSeeManagerBreakdown.
+  // Для менеджера персональный график считается отдельно, только по его заказам.
   return orders || [];
+}
+
+function personalOrdersForAnalytics(orders) {
+  const user = state.user;
+  if (!user || user.role !== 'manager') return [];
+  return (orders || []).filter(o => o.manager === user.name);
+}
+
+function analyticsTabsForContext(ctx) {
+  const tabs = [
+    { id: 'overview', label: '📊 Обзор' },
+    { id: 'products', label: '📦 Товары и услуги' },
+    { id: 'statuses', label: '📌 Статусы' },
+    { id: 'defects', label: '⚠️ Брак' },
+    { id: 'counters', label: '🖨️ Счётчики' }
+  ];
+  if (ctx && ctx.canSeeManagerBreakdown) tabs.push({ id: 'managers', label: '👥 Менеджеры' });
+  return tabs;
+}
+
+function setAnalyticsTab(tab) {
+  const ctx = analyticsRoleContext();
+  const allowed = analyticsTabsForContext(ctx).some(t => t.id === tab);
+  analyticsActiveTab = allowed ? tab : 'overview';
+  renderAnalytics();
 }
 
 function renderAnalytics() {
@@ -2956,7 +2982,9 @@ function renderAnalytics() {
   let dateTo = null; if (dateToRaw && dateToRaw.includes('.')) { const parts = dateToRaw.split('.'); if (parts.length === 3) dateTo = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`; }
   
   const analyticsCtx = analyticsRoleContext();
-  const filteredOrders = scopeOrdersForAnalytics(state.orders.filter(o => { if (!o.created_at) return false; const d = new Date(o.created_at).toLocaleDateString('en-CA'); if (dateFrom && d < dateFrom) return false; if (dateTo && d > dateTo) return false; return true; }));
+  const periodOrders = state.orders.filter(o => { if (!o.created_at) return false; const d = new Date(o.created_at).toLocaleDateString('en-CA'); if (dateFrom && d < dateFrom) return false; if (dateTo && d > dateTo) return false; return true; });
+  const filteredOrders = scopeOrdersForAnalytics(periodOrders);
+  const personalOrders = personalOrdersForAnalytics(periodOrders);
   
   let totalOrders = filteredOrders.length; 
   let totalRevenue = 0; 
@@ -3004,7 +3032,7 @@ function renderAnalytics() {
     if (!String(log.order_number || '').startsWith('Брак')) return false;
     // Масштаб менеджера проверяем ДО раннего выхода для записей без даты:
     // иначе брак по чужому заказу попал бы в его аналитику.
-    if (analyticsCtx.isManager && !filteredOrders.some(o => o.id === log.order_id)) return false;
+    if (analyticsCtx.isManager && !personalOrders.some(o => o.id === log.order_id)) return false;
     if (!log.created_at) return true;
     const d = new Date(log.created_at).toLocaleDateString('en-CA');
     if (dateFrom && d < dateFrom) return false;
@@ -3030,11 +3058,33 @@ function renderAnalytics() {
   const allSortedServices = Object.entries(serviceStats).sort((a, b) => b[1] - a[1]);
   const sortedServices = allSortedServices.slice(0, 7);
 
+  const myStats = analyticsCtx.isManager ? (managerStats[state.user.name] || { revenue: 0, debt: 0, turnover: 0 }) : null;
+  const myPaidShare = myStats && myStats.turnover > 0 ? (myStats.revenue / myStats.turnover * 100) : null;
   const roleNoticeHtml = analyticsCtx.isManager
-    ? '<div class="hint" style="margin-bottom:10px;">Показана аналитика только по вашим заказам.</div>'
-    : (analyticsCtx.isProduction ? '<div class="hint" style="margin-bottom:10px;">Производственная сводка: без разбивки по менеджерам.</div>' : '');
+    ? '<div class="hint" style="margin-bottom:10px;">Общие показатели — по всем заказам компании. Ваш личный график «Оплачено и долги» — только по вашим заказам; разбивка по другим менеджерам скрыта.</div>'
+    : (analyticsCtx.isProduction ? '<div class="hint" style="margin-bottom:10px;">Производственная сводка: общие показатели по всем заказам, без разбивки по менеджерам.</div>' : '');
+  const analyticsTabs = analyticsTabsForContext(analyticsCtx);
+  if (!analyticsTabs.some(t => t.id === analyticsActiveTab)) analyticsActiveTab = 'overview';
+  const analyticsTabsHtml = `<div class="analytics-tabs" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">${analyticsTabs.map(t => `<button type="button" class="btn btn-sm ${analyticsActiveTab === t.id ? 'btn-primary' : 'btn-outline'}" onclick="setAnalyticsTab('${t.id}')" aria-pressed="${analyticsActiveTab === t.id ? 'true' : 'false'}">${t.label}</button>`).join('')}</div>`;
+  const showAnalyticsPanel = id => analyticsActiveTab === id ? 'block' : 'none';
+  const managerSelfSection = myStats
+    ? `<div class="card" style="margin-top:12px; margin-bottom:0;" data-analytics-personal="manager">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+          <h3 style="margin:0; font-size:16px;">Мои оплаты и долги</h3>
+          <span class="hint">только по вашим заказам</span>
+        </div>
+        <div class="hint" style="margin-bottom:10px;">Личный график оплаченных сумм и долгов за выбранный период. Общие карточки выше — по всем заказам компании.</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; margin-bottom:12px;">
+          <div class="client-info-box" style="margin:0; text-align:center;"><div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Мой оборот</div><div style="font-size:18px; font-weight:800;">${myStats.turnover.toLocaleString('ru-RU')} ₽</div></div>
+          <div class="client-info-box" style="margin:0; text-align:center;"><div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Оплачено</div><div style="font-size:18px; font-weight:800; color:var(--success);">${myStats.revenue.toLocaleString('ru-RU')} ₽</div></div>
+          <div class="client-info-box" style="margin:0; text-align:center;"><div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Долги</div><div style="font-size:18px; font-weight:800; color:var(--danger);">${myStats.debt.toLocaleString('ru-RU')} ₽</div></div>
+          <div class="client-info-box" style="margin:0; text-align:center;"><div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Доля оплаты</div><div style="font-size:18px; font-weight:800;">${myPaidShare === null ? '—' : myPaidShare.toLocaleString('ru-RU', {maximumFractionDigits: 1}) + '%'}</div></div>
+        </div>
+        <div style="height:250px; position:relative;"><canvas id="managerChart"></canvas></div>
+      </div>`
+    : '';
   const managerChartSection = analyticsCtx.canSeeManagerBreakdown
-    ? '<div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;"><h3 style="margin-top:0; font-size:16px;">Выручка и долги по менеджерам</h3><div style="flex:1; position:relative; min-height:250px;"><canvas id="managerChart"></canvas></div></div>'
+    ? '<div class="card" style="margin:0 0 12px 0; height: 350px; display:flex; flex-direction:column;"><h3 style="margin-top:0; font-size:16px;">Выручка и долги по менеджерам</h3><div style="flex:1; position:relative; min-height:250px;"><canvas id="managerChart"></canvas></div></div>'
     : '';
   const managerFinanceSection = analyticsCtx.canSeeManagerBreakdown
     ? `<div class="card">
@@ -3083,13 +3133,18 @@ function renderAnalytics() {
 
   document.getElementById('analyticsContent').innerHTML = `
     ${roleNoticeHtml}
+    ${analyticsTabsHtml}
+    <div class="analytics-panel" data-analytics-panel="overview" style="display:${showAnalyticsPanel('overview')};">
     <div class="row-2" style="margin-bottom:12px;">
       <div class="card" style="text-align:center; margin:0;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Всего заказов</div><div style="font-size:24px;font-weight:800;">${totalOrders}</div></div>
       <div class="card" style="text-align:center; margin:0;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Оплачено (Выручка)</div><div style="font-size:24px;font-weight:800;color:var(--success);">${totalRevenue.toLocaleString('ru-RU')} ₽</div></div>
       <div class="card" style="text-align:center; margin:0;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Не оплачено (Долги)</div><div style="font-size:24px;font-weight:800;color:var(--danger);">${totalDebt.toLocaleString('ru-RU')} ₽</div></div>
       <div class="card" style="text-align:center; margin:0;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase;">Общий оборот</div><div style="font-size:24px;font-weight:800;">${totalTurnover.toLocaleString('ru-RU')} ₽</div></div>
     </div>
+    ${managerSelfSection}
+    </div>
 
+    <div class="analytics-panel" data-analytics-panel="defects" style="display:${showAnalyticsPanel('defects')};">
     <div class="card" style="margin-bottom:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
         <h3 style="margin:0;">📄 Сводка по браку</h3>
@@ -3116,10 +3171,10 @@ function renderAnalytics() {
         </table>
       ` : '<div class="empty" style="padding:14px;">За выбранный период брак не зафиксирован</div>'}
     </div>
+    </div>
 
+    <div class="analytics-panel" data-analytics-panel="products" style="display:${showAnalyticsPanel('products')};">
     <div class="row-2" style="margin-bottom:12px; grid-template-columns: 1fr; gap: 12px;">
-      ${managerChartSection}
-      
       <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;">
         <h3 style="margin-top:0; font-size:16px;">Топ 7 товаров (по выручке)</h3>
         <div style="flex:1; position:relative; min-height:250px;"><canvas id="topProductsChart"></canvas></div>
@@ -3129,11 +3184,29 @@ function renderAnalytics() {
         <h3 style="margin-top:0; font-size:16px;">Топ 7 услуг (по выручке)</h3>
         <div style="flex:1; position:relative; min-height:250px;"><canvas id="topServicesChart"></canvas></div>
       </div>
-
-      <div class="card" style="margin:0; height: 350px; display:flex; flex-direction:column;"><h3 style="margin-top:0; font-size:16px;">Статусы заказов</h3><div style="flex:1; position:relative; min-height:250px;"><canvas id="statusChart"></canvas></div></div>
     </div>
-    ${managerFinanceSection}
+    </div>
 
+    <div class="analytics-panel" data-analytics-panel="statuses" style="display:${showAnalyticsPanel('statuses')};">
+      <div class="card" style="margin:0 0 12px 0; height: 350px; display:flex; flex-direction:column;">
+        <h3 style="margin-top:0; font-size:16px;">Статусы заказов</h3>
+        <div style="flex:1; position:relative; min-height:250px;"><canvas id="statusChart"></canvas></div>
+      </div>
+      <div class="card" style="margin-top:12px;">
+        <h3 style="margin-top:0;">Заказы по статусам</h3>
+        <table style="width:100%; border-collapse:collapse; font-size:13px;">
+          <thead><tr style="border-bottom:2px solid var(--border); text-align:left;"><th style="padding:8px 4px;">Статус</th><th style="padding:8px 4px; text-align:right;">Заказов</th></tr></thead>
+          <tbody>${Object.entries(statusCounts).filter(([, count]) => count > 0).map(([status, count]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${escapeHtml(stTranslate[status] || status)}</td><td style="padding:8px 4px; text-align:right; font-weight:700;">${count}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="analytics-panel" data-analytics-panel="managers" style="display:${showAnalyticsPanel('managers')};">
+      ${managerChartSection}
+      ${managerFinanceSection}
+    </div>
+
+    <div class="analytics-panel" data-analytics-panel="counters" style="display:${showAnalyticsPanel('counters')};">
     <div class="card" style="margin-top:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
         <h3 style="margin:0;">🖨️ Счётчики машин <span style="font-size:12px; color:var(--muted); font-weight:400;">— за всё время</span></h3>
@@ -3200,7 +3273,9 @@ function renderAnalytics() {
         ` : ''}
       ` : '<div class="empty" style="padding:14px;">Показаний пока нет. Внесите первые данные при замене тонера.</div>'}
     </div>
+    </div>
 
+    <div class="analytics-panel" data-analytics-panel="products" style="display:${showAnalyticsPanel('products')};">
     <div class="card" style="margin-top:12px;">
       <h3 style="margin-top:0;">Аналитика по всем товарам</h3>
       <table style="width:100%; border-collapse:collapse; font-size:13px;">
@@ -3216,24 +3291,28 @@ function renderAnalytics() {
         <tbody>${allSortedServices.map(([name, revenue]) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:8px 4px; font-weight:bold;">${escapeHtml(name)}</td><td style="padding:8px 4px; text-align:right; color:var(--primary); font-weight:bold;">${revenue.toLocaleString('ru-RU')} ₽</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Нет данных</td></tr>'}</tbody>
       </table>
     </div>
+    </div>
   `;
   
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   const textColor = isDark ? '#f8fafc' : '#111827'; const gridColor = isDark ? '#334155' : '#e5e7eb';
   
   if (chartManagersInstance) { chartManagersInstance.destroy(); chartManagersInstance = null; }
-  if (chartStatusesInstance) chartStatusesInstance.destroy();
-  if (chartProductsInstance) chartProductsInstance.destroy(); 
-  if (chartServicesInstance) chartServicesInstance.destroy(); 
+  if (chartStatusesInstance) { chartStatusesInstance.destroy(); chartStatusesInstance = null; }
+  if (chartProductsInstance) { chartProductsInstance.destroy(); chartProductsInstance = null; }
+  if (chartServicesInstance) { chartServicesInstance.destroy(); chartServicesInstance = null; }
 
   const managerChartEl = document.getElementById('managerChart');
-  if (managerChartEl) {
+  const managerTabActive = analyticsCtx.isManager ? analyticsActiveTab === 'overview' : (analyticsCtx.canSeeManagerBreakdown && analyticsActiveTab === 'managers');
+  if (managerChartEl && managerTabActive) {
+    const managerChartRows = analyticsCtx.isManager ? [[state.user.name, myStats || { revenue: 0, debt: 0, turnover: 0 }]] : sortedManagers;
     chartManagersInstance = new Chart(managerChartEl.getContext('2d'), {
-      type: 'bar', data: { labels: sortedManagers.map(m => m[0]), datasets: [ { label: 'Оплачено', data: sortedManagers.map(m => m[1].revenue), backgroundColor: '#22c55e', borderRadius: 4 }, { label: 'Долги', data: sortedManagers.map(m => m[1].debt), backgroundColor: '#ef4444', borderRadius: 4 } ] },
+      type: 'bar', data: { labels: managerChartRows.map(m => m[0]), datasets: [ { label: 'Оплачено', data: managerChartRows.map(m => m[1].revenue), backgroundColor: '#22c55e', borderRadius: 4 }, { label: 'Долги', data: managerChartRows.map(m => m[1].debt), backgroundColor: '#ef4444', borderRadius: 4 } ] },
       options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: textColor } } }, scales: { x: { ticks: { color: textColor }, grid: { display: false } }, y: { ticks: { color: textColor }, grid: { color: gridColor } } } }
     });
   }
 
+  if (analyticsActiveTab === 'products') {
   const ctxProducts = document.getElementById('topProductsChart').getContext('2d');
   chartProductsInstance = new Chart(ctxProducts, {
     type: 'bar', 
@@ -3258,6 +3337,9 @@ function renderAnalytics() {
     }
   });
 
+  }
+
+  if (analyticsActiveTab === 'products') {
   const ctxServices = document.getElementById('topServicesChart').getContext('2d');
   chartServicesInstance = new Chart(ctxServices, {
     type: 'bar',
@@ -3282,6 +3364,9 @@ function renderAnalytics() {
     }
   });
 
+  }
+
+  if (analyticsActiveTab === 'statuses') {
   const ctxStatuses = document.getElementById('statusChart').getContext('2d');
   const colorMap = { new: '#f59e0b', in_queue: '#6366f1', in_work: '#3b82f6', post: '#f97316', ready: '#22c55e', issued: '#94a3b8', stop: '#ef4444' };
   const stLabels = []; const stData = []; const stColors = [];
@@ -3290,6 +3375,7 @@ function renderAnalytics() {
     type: 'doughnut', data: { labels: stLabels, datasets: [{ data: stData, backgroundColor: stColors, borderWidth: 0 }] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor } } } }
   });
+  }
 }
 
 function openCounterModal() {
@@ -5109,9 +5195,15 @@ function downloadAnalyticsExcel() {
         });
       });
     });
-    let csvContent = "\uFEFF"; csvContent += "СВОДКА ПО АНАЛИТИКЕ\n"; csvContent += "Период;" + (dateFromRaw || 'все время') + " - " + (dateToRaw || 'все время') + "\n\n";
+    let csvContent = "\uFEFF"; csvContent += "СВОДКА ПО АНАЛИТИКЕ (общие показатели по компании)\n"; csvContent += "Период;" + (dateFromRaw || 'все время') + " - " + (dateToRaw || 'все время') + "\n\n";
     csvContent += "Показатель;Значение\n"; csvContent += "Всего заказов;" + totalOrders + "\n"; csvContent += "Оплачено (Выручка);" + totalRevenue + "\n";
     csvContent += "Не оплачено (Долги);" + totalDebt + "\n"; csvContent += "Общий оборот;" + totalTurnover + "\n\n";
+    if (analyticsCtx.isManager) {
+      const my = managerStats[state.user.name] || { revenue: 0, debt: 0, turnover: 0 };
+      const myShare = my.turnover > 0 ? (my.revenue / my.turnover * 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%' : '—';
+      csvContent += "МОИ ОПЛАТЫ И ДОЛГИ (только ваши заказы)\n"; csvContent += "Показатель;Значение\n";
+      csvContent += "Мой оборот;" + my.turnover + "\n"; csvContent += "Оплачено;" + my.revenue + "\n"; csvContent += "Долги;" + my.debt + "\n"; csvContent += "Доля оплаты;" + myShare + "\n\n";
+    }
     if (analyticsCtx.canSeeManagerBreakdown) {
       csvContent += "РАЗБИВКА ПО МЕНЕДЖЕРАМ\n"; csvContent += "Менеджер;Оплачено (Выручка);Долги;Общий оборот\n";
       const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
