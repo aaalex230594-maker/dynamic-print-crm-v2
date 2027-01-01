@@ -3000,11 +3000,13 @@ function renderAnalytics() {
 
   const defectLogs = (state.defectLogs || []).filter(log => {
     if (!String(log.order_number || '').startsWith('Брак')) return false;
+    // Масштаб менеджера проверяем ДО раннего выхода для записей без даты:
+    // иначе брак по чужому заказу попал бы в его аналитику.
+    if (analyticsCtx.isManager && !filteredOrders.some(o => o.id === log.order_id)) return false;
     if (!log.created_at) return true;
     const d = new Date(log.created_at).toLocaleDateString('en-CA');
     if (dateFrom && d < dateFrom) return false;
     if (dateTo && d > dateTo) return false;
-    if (analyticsCtx.isManager && !filteredOrders.some(o => o.id === log.order_id)) return false;
     return true;
   });
 
