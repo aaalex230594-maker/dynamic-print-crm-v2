@@ -1192,8 +1192,8 @@ const SNOW_KEY = 'print_crm_snow';
 let snowEnabled = false;
 
 let state = { user: null, staffList: [], orders: [], materials: [], clients: [], templates: [], history: [], stockLogs: [], services: [], defectLogs: [], counterReadings: [], calcSettings: null };
-// Счётчики двух машин. Старые записи без machine_no считаются машиной №1.
-const COUNTER_MACHINES = [{ no: 1, name: 'Машина 1' }, { no: 2, name: 'Машина 2' }];
+// Счётчики двух машин. machine_no — технический номер в БД (1/2), а подписи в интерфейсе — реальные модели.
+const COUNTER_MACHINES = [{ no: 1, name: 'Машина C6100' }, { no: 2, name: 'Машина 1085' }];
 function counterMachineNo(row) { const n = Number(row && row.machine_no); return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : 1; }
 function counterMachineName(no) { const m = COUNTER_MACHINES.find(x => x.no === Number(no)); return m ? m.name : ('Машина ' + no); }
 let expandedOrders = new Set();
@@ -1229,6 +1229,15 @@ const JOURNAL_PAGE_SIZE = 500;
 let journalMeta = { orders: { loadedAll: false, loading: false }, stock: { loadedAll: false, loading: false } };
 
 const stTranslate = { new:'Согласование', in_queue:'В работу', in_work:'В печати', post:'Постобработка', ready:'Готов', issued:'Отдан', stop:'СТОП' };
+// В журнале v50 могли остаться строки статусов заказа с техническими кодами.
+// Показываем их по-русски даже до/без SQL-миграции; новые записи SQL сразу пишет по-русски.
+function localizeJournalText(text) {
+  const raw = String(text === null || text === undefined ? '' : text);
+  return raw.replace(/^Статус заказа (№\s*[^:\r\n]+:\s*)([a-z_]+|—)(\s*→\s*)([a-z_]+|—)(\s*)$/u, (match, prefix, from, arrow, to, tail) => {
+    if (!Object.prototype.hasOwnProperty.call(stTranslate, from) || !Object.prototype.hasOwnProperty.call(stTranslate, to)) return match;
+    return 'Статус заказа ' + prefix + stTranslate[from] + arrow + stTranslate[to] + tail;
+  });
+}
 const LOGO_DEFAULT = "logo.png?v=3";
 const LOGO_DYNAMO = "FC_Dynamo_Moscow_Logo.png";
 
@@ -2338,7 +2347,7 @@ async function openOrderHistory(id) {
     const results = [logResult, stockResult];
     const events = [];
     (results[0].data || []).forEach(r => {
-      if (strict.test(r.log_text || '')) events.push({ at: r.created_at, author: r.author_name || 'Система', text: r.log_text || '', stock: false });
+      if (strict.test(r.log_text || '')) events.push({ at: r.created_at, author: r.author_name || 'Система', text: localizeJournalText(r.log_text || ''), stock: false });
     });
     (results[1].data || []).forEach(r => {
       const on = String(r.order_number || '');
@@ -2778,11 +2787,16 @@ function renderHistory() {
   const searchEl = document.getElementById('historySearch');
   const q = searchEl ? searchEl.value.toLowerCase() : '';
   let filtered = state.history;
-  if (q) { filtered = state.history.filter(h => (h.log_text || '').toLowerCase().includes(q) || (h.author_name || '').toLowerCase().includes(q)); }
+  if (q) {
+    filtered = state.history.filter(h => {
+      const rawText = h.log_text || '';
+      return localizeJournalText(rawText).toLowerCase().includes(q) || rawText.toLowerCase().includes(q) || (h.author_name || '').toLowerCase().includes(q);
+    });
+  }
   const listHtml = filtered.length
     ? filtered.map(h => {
         const user = h.author_name || 'Система';
-        return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;"><div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.created_at).toLocaleString('ru-RU')} · <b>${escapeHtml(user)}</b></div><div style="font-size:14px; font-weight:600">${escapeHtml(h.log_text)}</div></div>`;
+        return `<div class="card" style="padding:10px; margin-bottom:8px; word-break: break-word; overflow-wrap: anywhere;"><div style="font-size:12px; color:var(--muted); margin-bottom:4px">${new Date(h.created_at).toLocaleString('ru-RU')} · <b>${escapeHtml(user)}</b></div><div style="font-size:14px; font-weight:600">${escapeHtml(localizeJournalText(h.log_text))}</div></div>`;
       }).join('')
     : `<div class="empty">${q ? (journalMeta.orders.loadedAll ? 'Ничего не найдено' : 'Среди загруженных записей ничего не найдено — нажмите «Показать ещё», чтобы догрузить более старые.') : 'Записей нет'}</div>`;
   el.innerHTML = listHtml + journalMoreHtml('orders', state.history.length);
@@ -5519,10 +5533,11 @@ function renderSettingsStaff() {
       </div>`;
     }
 
+    const renameBtn = isBoss ? `<button class="btn btn-sm btn-outline" style="padding:2px 8px; min-height:24px; margin-left:8px; white-space:nowrap;" onclick="renameStaff('${s.id}')" title="Изменить имя сотрудника" aria-label="Изменить имя сотрудника ${escapeHtml(s.name)}">✏️ Имя</button>` : '';
     const deleteBtn = (isBoss && !isSelf) ? `<button class="btn btn-sm btn-outline" style="color:var(--danger); border-color:var(--danger); padding:2px 8px; min-height:24px; margin-left:10px; white-space:nowrap;" onclick="deleteStaff('${s.id}')">Удалить</button>` : '';
     return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px; gap: 10px; flex-wrap: wrap;">
       <div style="flex:1; min-width:150px;"><strong>${escapeHtml(s.name)}</strong> <br><span style="font-size:12px; color:var(--muted);">${escapeHtml(s.email)}</span></div>
-      <div style="display:flex; align-items:center;">${roleControl}${deleteBtn}</div>
+      <div style="display:flex; align-items:center;">${roleControl}${renameBtn}${deleteBtn}</div>
     </div>`;
   }).join('');
 }
@@ -5560,6 +5575,40 @@ async function updateStaffRole(id, newRole) {
   const { error } = await db.from('staff').update({ role: newRole }).eq('id', id);
   if (error) { alert('Ошибка изменения роли: ' + error.message); } 
   else { await db.from('journal_logs').insert([{ log_text: `Изменена роль сотрудника ${name} на "${newRole}"`, author_name: state.user.name }]); await loadAllData(); }
+}
+
+async function renameStaff(id) {
+  if (!state.user || !['admin', 'boss'].includes(state.user.role)) {
+    return alert('Недостаточно прав: изменять имена сотрудников могут только администратор и руководитель.');
+  }
+  const staff = state.staffList.find(x => String(x.id) === String(id));
+  if (!staff) return alert('Сотрудник не найден.');
+  const raw = prompt('Новое имя сотрудника:', staff.name);
+  if (raw === null) return;
+  const newName = raw.trim().replace(/\s+/g, ' ');
+  if (!newName) return alert('Введите имя сотрудника.');
+  if (newName.length > 80) return alert('Имя сотрудника слишком длинное (максимум 80 символов).');
+  if (newName === staff.name) return;
+  if (state.staffList.some(s => String(s.id) !== String(id) && (s.name || '').trim().toLowerCase() === newName.toLowerCase())) {
+    return alert('Сотрудник с таким именем уже есть.');
+  }
+  const ordersToRename = (state.orders || []).filter(o => o.manager === staff.name).length;
+  const orderMessage = ordersToRename ? `\nТекущие заказы этого менеджера будут переименованы: ${ordersToRename} шт.` : '';
+  if (!confirm(`Изменить имя сотрудника «${staff.name}» на «${newName}»?${orderMessage}\n\nСтарые записи журнала сохранят прежнее имя автора.`)) return;
+  try {
+    const { data, error } = await db.rpc('rename_employee', { p_staff_id: id, p_new_name: newName });
+    if (error) throw error;
+    if (state.user && (String(state.user.id) === String(staff.id) || state.user.email === staff.email)) {
+      state.user.name = newName;
+      const display = document.getElementById('activeStaffDisplay');
+      if (display) display.textContent = newName;
+    }
+    await loadAllData(true);
+    const updated = data && typeof data === 'object' && data.orders_updated !== undefined ? Number(data.orders_updated) : ordersToRename;
+    alert(`Имя сотрудника изменено на «${newName}».${updated > 0 ? `\nОбновлено заказов: ${updated}.` : ''}`);
+  } catch (err) {
+    alert('Ошибка изменения имени: ' + (err && err.message ? err.message : err));
+  }
 }
 
 async function deleteStaff(id) {

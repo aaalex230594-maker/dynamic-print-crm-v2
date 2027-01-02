@@ -420,6 +420,105 @@ begin
 end;
 $function$;
 
+-- v53: безопасное переименование сотрудника администратором или руководителем.
+-- Имя в staff — это также текущее имя менеджера в orders.manager, поэтому
+-- меняем оба значения одной транзакцией. Исторические подписи в журналах,
+-- движениях склада и показаниях счётчиков не переписываем: это архив.
+CREATE OR REPLACE FUNCTION public.rename_employee(p_staff_id uuid, p_new_name text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_role text;
+  v_actor text;
+  v_staff public.staff%rowtype;
+  v_new_name text;
+  v_orders_updated integer := 0;
+begin
+  v_role := public.current_staff_role();
+  if v_role is null or v_role not in ('admin', 'boss') then
+    raise exception 'Недостаточно прав: изменять имена сотрудников могут только администратор и руководитель'
+      using errcode = '42501';
+  end if;
+  if p_staff_id is null then
+    raise exception 'Сотрудник не найден' using errcode = 'P0002';
+  end if;
+
+  v_new_name := regexp_replace(btrim(coalesce(p_new_name, '')), '\s+', ' ', 'g');
+  if v_new_name = '' then
+    raise exception 'Введите имя сотрудника' using errcode = '22023';
+  end if;
+  if char_length(v_new_name) > 80 then
+    raise exception 'Имя сотрудника слишком длинное (максимум 80 символов)' using errcode = '22023';
+  end if;
+
+  select * into v_staff
+  from public.staff
+  where id = p_staff_id
+  for update;
+  if not found then
+    raise exception 'Сотрудник не найден' using errcode = 'P0002';
+  end if;
+  if v_new_name = v_staff.name then
+    return jsonb_build_object(
+      'id', v_staff.id,
+      'old_name', v_staff.name,
+      'new_name', v_new_name,
+      'orders_updated', 0,
+      'changed', false
+    );
+  end if;
+  if exists (
+    select 1 from public.staff s
+    where s.id <> p_staff_id and lower(btrim(s.name)) = lower(v_new_name)
+  ) then
+    raise exception 'Сотрудник с именем "%" уже существует', v_new_name using errcode = '23505';
+  end if;
+
+  select s.name into v_actor
+  from public.staff s
+  left join auth.users u on u.id = auth.uid()
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (u.email is not null and s.email is not null and lower(s.email) = lower(u.email))
+  order by
+    (u.email is not null and s.email is not null and lower(s.email) = lower(u.email)) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
+  limit 1;
+  v_actor := coalesce(nullif(btrim(v_actor), ''), v_role, 'Система');
+
+  update public.orders
+  set manager = v_new_name
+  where manager = v_staff.name;
+  get diagnostics v_orders_updated = row_count;
+
+  update public.staff
+  set name = v_new_name
+  where id = p_staff_id;
+
+  insert into public.journal_logs (log_text, author_name)
+  values (
+    'Изменено имя сотрудника: "' || v_staff.name || '" → "' || v_new_name || '"' ||
+      case when v_orders_updated > 0 then ' (заказов обновлено: ' || v_orders_updated || ')' else '' end,
+    v_actor
+  );
+
+  return jsonb_build_object(
+    'id', v_staff.id,
+    'old_name', v_staff.name,
+    'new_name', v_new_name,
+    'orders_updated', v_orders_updated,
+    'changed', true
+  );
+exception
+  when unique_violation then
+    raise exception 'Сотрудник с именем "%" уже существует', v_new_name using errcode = '23505';
+end;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.get_order_tracking(p_number text)
  RETURNS TABLE(status text, due_date date, due_time time without time zone, manager text, client_name text)
  LANGUAGE sql
@@ -636,6 +735,8 @@ grant execute on function public.current_staff_role() to "authenticated", "servi
 grant execute on function public.deduct_paper_on_print() to public, "anon", "authenticated", "service_role";
 revoke execute on function public.delete_employee(uuid) from public, "anon";
 grant execute on function public.delete_employee(uuid) to "authenticated", "service_role";
+revoke execute on function public.rename_employee(uuid,text) from public, "anon";
+grant execute on function public.rename_employee(uuid,text) to "authenticated", "service_role";
 revoke execute on function public.get_order_tracking(text) from public;
 grant execute on function public.get_order_tracking(text) to "anon", "authenticated", "service_role";
 revoke execute on function public.get_staff_directory() from public;
@@ -923,6 +1024,8 @@ declare
   v_new_status text;
   v_number text;
   v_was_update boolean := p_order_id is not null;
+  v_old_status_label text;
+  v_new_status_label text;
 begin
   v_role := public.current_staff_role();
   if v_role is null or v_role not in ('admin', 'boss', 'manager') then
@@ -1019,9 +1122,29 @@ begin
   perform public.recalc_order_status(v_order_id);
   select status into v_new_status from public.orders where id = v_order_id;
   if v_was_update and v_new_status is distinct from v_old_status then
+    v_old_status_label := case coalesce(v_old_status, '—')
+      when 'new' then 'Согласование'
+      when 'in_queue' then 'В работу'
+      when 'in_work' then 'В печати'
+      when 'post' then 'Постобработка'
+      when 'ready' then 'Готов'
+      when 'issued' then 'Отдан'
+      when 'stop' then 'СТОП'
+      else coalesce(v_old_status, '—')
+    end;
+    v_new_status_label := case coalesce(v_new_status, '—')
+      when 'new' then 'Согласование'
+      when 'in_queue' then 'В работу'
+      when 'in_work' then 'В печати'
+      when 'post' then 'Постобработка'
+      when 'ready' then 'Готов'
+      when 'issued' then 'Отдан'
+      when 'stop' then 'СТОП'
+      else coalesce(v_new_status, '—')
+    end;
     insert into public.journal_logs (log_text, author_name)
     values (
-      'Статус заказа №' || v_number || ': ' || coalesce(v_old_status, '—') || ' → ' || v_new_status,
+      'Статус заказа №' || v_number || ': ' || v_old_status_label || ' → ' || v_new_status_label,
       v_author
     );
   end if;
@@ -1055,6 +1178,8 @@ declare
   v_new_order_status text;
   v_from_label text;
   v_to_label text;
+  v_old_order_status_label text;
+  v_new_order_status_label text;
 begin
   v_role := public.current_staff_role();
   if v_role is null or v_role not in ('admin', 'boss', 'manager', 'production') then
@@ -1132,9 +1257,29 @@ begin
   perform public.recalc_order_status(v_item.order_id);
   select status into v_new_order_status from public.orders where id = v_item.order_id;
   if v_new_order_status is distinct from v_old_order_status then
+    v_old_order_status_label := case coalesce(v_old_order_status, '—')
+      when 'new' then 'Согласование'
+      when 'in_queue' then 'В работу'
+      when 'in_work' then 'В печати'
+      when 'post' then 'Постобработка'
+      when 'ready' then 'Готов'
+      when 'issued' then 'Отдан'
+      when 'stop' then 'СТОП'
+      else coalesce(v_old_order_status, '—')
+    end;
+    v_new_order_status_label := case coalesce(v_new_order_status, '—')
+      when 'new' then 'Согласование'
+      when 'in_queue' then 'В работу'
+      when 'in_work' then 'В печати'
+      when 'post' then 'Постобработка'
+      when 'ready' then 'Готов'
+      when 'issued' then 'Отдан'
+      when 'stop' then 'СТОП'
+      else coalesce(v_new_order_status, '—')
+    end;
     insert into public.journal_logs (log_text, author_name)
     values (
-      'Статус заказа №' || v_order.number || ': ' || coalesce(v_old_order_status, '—') || ' → ' || v_new_order_status,
+      'Статус заказа №' || v_order.number || ': ' || v_old_order_status_label || ' → ' || v_new_order_status_label,
       v_author
     );
   end if;
@@ -1356,4 +1501,3 @@ end
 $do$;
 
 commit;
-
