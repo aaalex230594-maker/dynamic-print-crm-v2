@@ -1298,6 +1298,7 @@ let chartProductsInstance = null;
 let chartServicesInstance = null;
 let chartCountersMonthlyInstance = null;
 let chartCountersMachinesInstance = null;
+let chartClientsInstance = null;
 let analyticsActiveTab = 'overview';
 let logoClickCount = 0;
 let logoTimer = null;
@@ -2169,7 +2170,7 @@ function switchTab(tab) {
   if (tab === 'orders') {
     applyOrdersView();
   }
-  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { [chartManagersInstance, chartStatusesInstance, chartProductsInstance, chartServicesInstance, chartCountersMonthlyInstance, chartCountersMachinesInstance].forEach(ch => { if (ch) ch.resize(); }); }, 100); }
+  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { [chartManagersInstance, chartStatusesInstance, chartProductsInstance, chartServicesInstance, chartCountersMonthlyInstance, chartCountersMachinesInstance, chartClientsInstance].forEach(ch => { if (ch) ch.resize(); }); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
   if (tab === 'history') {
     const isBoss = ['admin', 'boss'].includes(state.user.role);
@@ -3115,11 +3116,53 @@ function personalOrdersForAnalytics(orders) {
   return (orders || []).filter(o => o.manager === user.name);
 }
 
+/* Клиентская аналитика за выбранный период. Считаем только по заказам,
+   привязанным к существующему клиенту; заказы без клиента (например, после
+   удаления клиента) возвращаем отдельно, чтобы их сумма не потерялась. */
+function buildClientAnalytics(orders, clients) {
+  const byId = {};
+  (Array.isArray(clients) ? clients : []).forEach(c => {
+    byId[c.id] = {
+      id: c.id, name: c.name || 'Без названия', manager_id: c.manager_id || null,
+      orders_count: 0, revenue: 0, debt: 0, turnover: 0, avg_check: 0, last_order_at: null, last_order_ts: 0
+    };
+  });
+  const unlinked = { orders_count: 0, turnover: 0, revenue: 0, debt: 0 };
+  (Array.isArray(orders) ? orders : []).forEach(o => {
+    const total = Number(getOrderTotal(o) || 0);
+    const target = o.client_id && byId[o.client_id] ? byId[o.client_id] : unlinked;
+    target.orders_count++;
+    target.turnover += total;
+    if (o.is_paid) target.revenue += total; else target.debt += total;
+    if (target !== unlinked) {
+      const ts = Date.parse(o.created_at || '');
+      if (Number.isFinite(ts) && ts >= target.last_order_ts) {
+        target.last_order_ts = ts;
+        target.last_order_at = o.created_at;
+      }
+    }
+  });
+  const rows = Object.values(byId).map(r => ({ ...r, avg_check: r.orders_count ? r.turnover / r.orders_count : 0 }))
+    .sort((a, b) => b.turnover - a.turnover || b.orders_count - a.orders_count || String(a.name).localeCompare(String(b.name), 'ru'));
+  const activeRows = rows.filter(r => r.orders_count > 0);
+  const totals = { turnover: 0, revenue: 0, debt: 0 };
+  activeRows.forEach(r => { totals.turnover += r.turnover; totals.revenue += r.revenue; totals.debt += r.debt; });
+  const repeatCount = activeRows.filter(r => r.orders_count >= 2).length;
+  const debtorsCount = activeRows.filter(r => r.debt > 0).length;
+  return {
+    rows, activeRows, inactiveCount: rows.length - activeRows.length, unlinked, totals,
+    totalClients: rows.length, activeCount: activeRows.length,
+    repeatCount, repeatShare: activeRows.length ? repeatCount / activeRows.length * 100 : null,
+    debtorsCount, averageTurnoverPerClient: activeRows.length ? totals.turnover / activeRows.length : 0
+  };
+}
+
 function analyticsTabsForContext(ctx) {
   const tabs = [
     { id: 'overview', label: '📊 Обзор' },
     { id: 'products', label: '📦 Товары и услуги' },
     { id: 'statuses', label: '📌 Статусы' },
+    { id: 'clients', label: '👤 Клиенты' },
     { id: 'defects', label: '⚠️ Брак' },
     { id: 'counters', label: '🖨️ Счётчики' }
   ];
@@ -3216,6 +3259,11 @@ function renderAnalytics() {
   const sortedProducts = allSortedProducts.slice(0, 7);
   const allSortedServices = Object.entries(serviceStats).sort((a, b) => b[1] - a[1]);
   const sortedServices = allSortedServices.slice(0, 7);
+  const clientAnalytics = buildClientAnalytics(filteredOrders, state.clients || []);
+  const topClients = clientAnalytics.activeRows.slice(0, 10);
+  const clientManagerById = {};
+  (state.staffList || []).forEach(s => { clientManagerById[s.id] = s.name; });
+  const fmtClientMoney = (v) => Number(v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 
   const myStats = analyticsCtx.isManager ? (managerStats[state.user.name] || { revenue: 0, debt: 0, turnover: 0 }) : null;
   const myPaidShare = myStats && myStats.turnover > 0 ? (myStats.revenue / myStats.turnover * 100) : null;
@@ -3361,6 +3409,78 @@ function renderAnalytics() {
       </div>
     </div>
 
+    <div class="analytics-panel" data-analytics-panel="clients" style="display:${showAnalyticsPanel('clients')};">
+      <div class="card" style="margin-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+          <h3 style="margin:0;">👤 Клиенты</h3>
+          <span class="badge">В справочнике: ${clientAnalytics.totalClients}</span>
+        </div>
+        <div class="hint" style="margin-bottom:10px;">Показатели по заказам компании за выбранный период. Оплачено и долги считаются так же, как в общем обзоре; заказы группируются по текущей привязке к клиенту.</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; margin-bottom:12px;">
+          <div class="client-info-box" style="margin:0; text-align:center;">
+            <div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Активных клиентов</div>
+            <div style="font-size:22px; font-weight:800;">${clientAnalytics.activeCount}</div>
+            <div style="font-size:11px; color:var(--muted);">из ${clientAnalytics.totalClients}; без заказов за период: ${clientAnalytics.inactiveCount}</div>
+          </div>
+          <div class="client-info-box" style="margin:0; text-align:center;">
+            <div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Повторные клиенты</div>
+            <div style="font-size:22px; font-weight:800;">${clientAnalytics.repeatCount}</div>
+            <div style="font-size:11px; color:var(--muted);">${clientAnalytics.repeatShare === null ? '—' : clientAnalytics.repeatShare.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%'} активных — от 2 заказов</div>
+          </div>
+          <div class="client-info-box" style="margin:0; text-align:center;">
+            <div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Средний оборот на клиента</div>
+            <div style="font-size:22px; font-weight:800; color:var(--primary);">${fmtClientMoney(clientAnalytics.averageTurnoverPerClient)} ₽</div>
+            <div style="font-size:11px; color:var(--muted);">оборот / активный клиент</div>
+          </div>
+          <div class="client-info-box" style="margin:0; text-align:center;">
+            <div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Долги клиентов</div>
+            <div style="font-size:22px; font-weight:800; color:var(--danger);">${fmtClientMoney(clientAnalytics.totals.debt)} ₽</div>
+            <div style="font-size:11px; color:var(--muted);">клиентов с долгом: ${clientAnalytics.debtorsCount}</div>
+          </div>
+        </div>
+        ${clientAnalytics.unlinked.orders_count > 0 ? `<div class="client-info-box" style="margin:0 0 12px; border-color:var(--warning); color:var(--warning);">Заказов без привязки к клиенту: ${clientAnalytics.unlinked.orders_count} на сумму ${fmtClientMoney(clientAnalytics.unlinked.turnover)} ₽. Они входят в общие показатели, но не в клиентский рейтинг.</div>` : ''}
+        ${topClients.length ? `
+          <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:12px;">
+            <div style="font-weight:700; font-size:14px;">Топ клиентов по обороту</div>
+            <div style="font-size:11px; color:var(--muted); margin:2px 0 6px;">Показаны ${topClients.length} из ${clientAnalytics.activeCount} активных клиентов. Зелёный — оплачено, красный — долг; длина столбца — весь оборот.</div>
+            <div style="height:${Math.max(260, topClients.length * 38 + 80)}px; position:relative;"><canvas id="clientsRevenueChart"></canvas></div>
+          </div>
+          <div style="font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.3px; margin-bottom:6px;">Клиенты по обороту за период</div>
+          <div style="overflow-x:auto;">
+            <table style="width:100%; min-width:900px; border-collapse:collapse; font-size:13px;">
+              <thead>
+                <tr style="border-bottom:2px solid var(--border); text-align:left;">
+                  <th style="padding:8px 4px;">Клиент</th>
+                  <th style="padding:8px 4px; text-align:center;">Заказов</th>
+                  <th style="padding:8px 4px; text-align:right; color:var(--success);">Оплачено</th>
+                  <th style="padding:8px 4px; text-align:right; color:var(--danger);">Долги</th>
+                  <th style="padding:8px 4px; text-align:right;">Оборот</th>
+                  <th style="padding:8px 4px; text-align:right;">Средний чек</th>
+                  <th style="padding:8px 4px; text-align:right;">Последний заказ</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${clientAnalytics.activeRows.map(r => {
+                  const mgrName = r.manager_id ? (clientManagerById[r.manager_id] || '') : '';
+                  const lastDate = r.last_order_at ? new Date(r.last_order_at).toLocaleDateString('ru-RU') : '—';
+                  return `<tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:8px 4px;"><div style="font-weight:700;">${escapeHtml(r.name)}</div>${mgrName ? `<div style="font-size:11px; color:var(--muted);">Менеджер: ${escapeHtml(mgrName)}</div>` : ''}</td>
+                    <td style="padding:8px 4px; text-align:center;">${r.orders_count}</td>
+                    <td style="padding:8px 4px; text-align:right; color:var(--success);">${fmtClientMoney(r.revenue)} ₽</td>
+                    <td style="padding:8px 4px; text-align:right; color:${r.debt > 0 ? 'var(--danger)' : 'var(--muted)'};">${fmtClientMoney(r.debt)} ₽</td>
+                    <td style="padding:8px 4px; text-align:right; font-weight:700;">${fmtClientMoney(r.turnover)} ₽</td>
+                    <td style="padding:8px 4px; text-align:right;">${fmtClientMoney(r.avg_check)} ₽</td>
+                    <td style="padding:8px 4px; text-align:right; white-space:nowrap;">${lastDate}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+          ${clientAnalytics.inactiveCount > 0 ? `<div class="hint" style="margin-top:8px;">Клиентов без заказов за выбранный период: ${clientAnalytics.inactiveCount}. Они не входят в рейтинг.</div>` : ''}
+        ` : '<div class="empty" style="padding:14px;">За выбранный период заказов с привязанными клиентами нет.</div>'}
+      </div>
+    </div>
+
     <div class="analytics-panel" data-analytics-panel="managers" style="display:${showAnalyticsPanel('managers')};">
       ${managerChartSection}
       ${managerFinanceSection}
@@ -3499,6 +3619,7 @@ function renderAnalytics() {
   if (chartServicesInstance) { chartServicesInstance.destroy(); chartServicesInstance = null; }
   if (chartCountersMonthlyInstance) { chartCountersMonthlyInstance.destroy(); chartCountersMonthlyInstance = null; }
   if (chartCountersMachinesInstance) { chartCountersMachinesInstance.destroy(); chartCountersMachinesInstance = null; }
+  if (chartClientsInstance) { chartClientsInstance.destroy(); chartClientsInstance = null; }
 
   const managerChartEl = document.getElementById('managerChart');
   const managerTabActive = analyticsCtx.isManager ? analyticsActiveTab === 'overview' : (analyticsCtx.canSeeManagerBreakdown && analyticsActiveTab === 'managers');
@@ -3630,6 +3751,38 @@ function renderAnalytics() {
           scales: {
             x: { ticks: { color: textColor }, grid: { display: false } },
             y: { beginAtZero: true, ticks: { color: textColor, callback: (value) => Number(value).toLocaleString('ru-RU') }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
+  }
+
+  if (analyticsActiveTab === 'clients' && topClients.length) {
+    const clientsEl = document.getElementById('clientsRevenueChart');
+    if (clientsEl) {
+      const fmtRub = (v) => Number(v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+      chartClientsInstance = new Chart(clientsEl.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: topClients.map(r => r.name),
+          datasets: [
+            { label: 'Оплачено', data: topClients.map(r => r.revenue), backgroundColor: '#22c55e', borderRadius: 4, stack: 'clients', maxBarThickness: 30 },
+            { label: 'Долги', data: topClients.map(r => r.debt), backgroundColor: '#ef4444', borderRadius: 4, stack: 'clients', maxBarThickness: 30 }
+          ]
+        },
+        options: {
+          indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: textColor } },
+            tooltip: { callbacks: {
+              label: (ctx) => { const v = Number(ctx.parsed.x) || 0; return ctx.dataset.label + ': ' + fmtRub(v) + ' ₽'; },
+              footer: (items) => { const row = items.length ? topClients[items[0].dataIndex] : null; return row ? 'Оборот: ' + fmtRub(row.turnover) + ' ₽' : ''; }
+            } }
+          },
+          scales: {
+            x: { stacked: true, beginAtZero: true, ticks: { color: textColor, callback: (value) => Number(value).toLocaleString('ru-RU') }, grid: { color: gridColor } },
+            y: { stacked: true, ticks: { color: textColor }, grid: { display: false } }
           }
         }
       });
@@ -5456,6 +5609,7 @@ function downloadAnalyticsExcel() {
         });
       });
     });
+    const clientExportAnalytics = buildClientAnalytics(filteredOrders, state.clients || []);
     let csvContent = "\uFEFF"; csvContent += "СВОДКА ПО АНАЛИТИКЕ (общие показатели по компании)\n"; csvContent += "Период;" + (dateFromRaw || 'все время') + " - " + (dateToRaw || 'все время') + "\n\n";
     csvContent += "Показатель;Значение\n"; csvContent += "Всего заказов;" + totalOrders + "\n"; csvContent += "Оплачено (Выручка);" + totalRevenue + "\n";
     csvContent += "Не оплачено (Долги);" + totalDebt + "\n"; csvContent += "Общий оборот;" + totalTurnover + "\n\n";
@@ -5469,6 +5623,14 @@ function downloadAnalyticsExcel() {
       csvContent += "РАЗБИВКА ПО МЕНЕДЖЕРАМ\n"; csvContent += "Менеджер;Оплачено (Выручка);Долги;Общий оборот\n";
       const sortedManagers = Object.entries(managerStats).sort((a, b) => b[1].turnover - a[1].turnover);
       sortedManagers.forEach(([mgr, stats]) => { csvContent += `${csvCell(mgr)};${stats.revenue};${stats.debt};${stats.turnover}\n`; });
+    }
+    csvContent += "\nКЛИЕНТЫ (заказы с привязанным клиентом)\n";
+    csvContent += "Клиент;Заказов;Оплачено;Долги;Оборот;Средний чек;Последний заказ\n";
+    clientExportAnalytics.activeRows.forEach(r => {
+      csvContent += `${csvCell(r.name)};${r.orders_count};${r.revenue};${r.debt};${r.turnover};${Number(r.avg_check.toFixed(2))};${csvCell(r.last_order_at ? new Date(r.last_order_at).toLocaleDateString('ru-RU') : '')}\n`;
+    });
+    if (clientExportAnalytics.unlinked.orders_count > 0) {
+      csvContent += `${csvCell('Без привязки к клиенту')};${clientExportAnalytics.unlinked.orders_count};${clientExportAnalytics.unlinked.revenue};${clientExportAnalytics.unlinked.debt};${clientExportAnalytics.unlinked.turnover};;\n`;
     }
     const csvName = value => '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
     csvContent += "\nТОВАРЫ\nТовар;Выручка\n";
