@@ -1196,6 +1196,77 @@ let state = { user: null, staffList: [], orders: [], materials: [], clients: [],
 const COUNTER_MACHINES = [{ no: 1, name: 'Машина C6100' }, { no: 2, name: 'Машина 1085' }];
 function counterMachineNo(row) { const n = Number(row && row.machine_no); return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : 1; }
 function counterMachineName(no) { const m = COUNTER_MACHINES.find(x => x.no === Number(no)); return m ? m.name : ('Машина ' + no); }
+const COUNTER_MONTH_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const COUNTER_DELTA_FIELDS = ['total', 'color', 'bw'];
+function emptyCounterDelta() { return { total: 0, color: 0, bw: 0 }; }
+function counterMonthLabel(key) {
+  const parts = String(key || '').split('-');
+  const year = Number(parts[0]); const month = Number(parts[1]);
+  return (COUNTER_MONTH_NAMES[month - 1] || String(key || '')) + ' ' + year;
+}
+/* Общая аналитика по счётчикам. Первое показание машины — только точка отсчёта.
+   Прирост между двумя соседними показаниями одной машины относится к месяцу
+   даты последнего (закрывающего) показания. Машины между собой не смешиваются
+   при расчёте приростов: общие суммы — это сумма их собственных интервалов. */
+function buildCounterAnalytics(readings) {
+  const monthsMap = {};
+  const byMachine = {};
+  COUNTER_MACHINES.forEach(m => { byMachine[m.no] = { total: 0, color: 0, bw: 0, intervals: 0, readings: 0 }; });
+  const totals = { total: 0, color: 0, bw: 0, intervals: 0 };
+  let hasNegative = false;
+  const sorted = (Array.isArray(readings) ? readings : []).map(r => ({ ...r, machine_no: counterMachineNo(r) })).sort((a, b) => {
+    const da = String(a.read_at || ''); const db = String(b.read_at || '');
+    if (da !== db) return da < db ? -1 : 1;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+  COUNTER_MACHINES.forEach(m => {
+    const rows = sorted.filter(r => r.machine_no === m.no);
+    const machineStats = byMachine[m.no];
+    machineStats.readings = rows.length;
+    for (let i = 1; i < rows.length; i++) {
+      const prev = rows[i - 1], cur = rows[i];
+      const key = String(cur.read_at || '').slice(0, 7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) continue;
+      if (!monthsMap[key]) {
+        const monthByMachine = {};
+        COUNTER_MACHINES.forEach(mm => { monthByMachine[mm.no] = emptyCounterDelta(); });
+        monthsMap[key] = { key, label: counterMonthLabel(key), total: 0, color: 0, bw: 0, byMachine: monthByMachine };
+      }
+      const month = monthsMap[key];
+      COUNTER_DELTA_FIELDS.forEach(field => {
+        const delta = Number(cur[field] || 0) - Number(prev[field] || 0);
+        if (delta < 0) hasNegative = true;
+        month[field] += delta;
+        month.byMachine[m.no][field] += delta;
+        machineStats[field] += delta;
+        totals[field] += delta;
+      });
+      machineStats.intervals++;
+      totals.intervals++;
+    }
+  });
+  let months = Object.values(monthsMap).sort((a, b) => a.key.localeCompare(b.key));
+  if (months.length) {
+    // Добавляем пустые месяцы внутри периода, чтобы график не «склеивал» пропуски.
+    let [year, monthNo] = months[0].key.split('-').map(Number);
+    const lastKey = months[months.length - 1].key;
+    const filled = [];
+    while (true) {
+      const key = year + '-' + String(monthNo).padStart(2, '0');
+      if (!monthsMap[key]) {
+        const monthByMachine = {};
+        COUNTER_MACHINES.forEach(mm => { monthByMachine[mm.no] = emptyCounterDelta(); });
+        monthsMap[key] = { key, label: counterMonthLabel(key), total: 0, color: 0, bw: 0, byMachine: monthByMachine };
+      }
+      filled.push(monthsMap[key]);
+      if (key === lastKey) break;
+      monthNo++;
+      if (monthNo > 12) { monthNo = 1; year++; }
+    }
+    months = filled;
+  }
+  return { months, totals, byMachine, hasIntervals: totals.intervals > 0, hasNegative };
+}
 let expandedOrders = new Set();
 let collapsedStatusMatches = new Set();
 let lastPositionStatusFilter = null;
@@ -1220,6 +1291,8 @@ let chartManagersInstance = null;
 let chartStatusesInstance = null;
 let chartProductsInstance = null;
 let chartServicesInstance = null;
+let chartCountersMonthlyInstance = null;
+let chartCountersMachinesInstance = null;
 let analyticsActiveTab = 'overview';
 let logoClickCount = 0;
 let logoTimer = null;
@@ -2091,7 +2164,7 @@ function switchTab(tab) {
   if (tab === 'orders') {
     applyOrdersView();
   }
-  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { if(chartManagersInstance) chartManagersInstance.resize(); if(chartStatusesInstance) chartStatusesInstance.resize(); if(chartProductsInstance) chartProductsInstance.resize(); if(chartServicesInstance) chartServicesInstance.resize(); }, 100); }
+  if (tab === 'analytics') { renderAnalytics(); setTimeout(() => { [chartManagersInstance, chartStatusesInstance, chartProductsInstance, chartServicesInstance, chartCountersMonthlyInstance, chartCountersMachinesInstance].forEach(ch => { if (ch) ch.resize(); }); }, 100); }
   if (tab === 'calc') { renderCalc(); renderServicesList(); }
   if (tab === 'history') {
     const isBoss = ['admin', 'boss'].includes(state.user.role);
@@ -3207,6 +3280,7 @@ function renderAnalytics() {
     if (a.to !== b.to) return a.to < b.to ? 1 : -1;
     return a.machine_no - b.machine_no;
   });
+  const counterAnalytics = buildCounterAnalytics(state.counterReadings || []);
   const canAddCounter = ['admin', 'boss', 'manager', 'production'].includes(state.user.role);
   const canDeleteCounter = ['admin', 'boss'].includes(state.user.role);
   const fmtCounter = (v) => Number(v || 0).toLocaleString('ru-RU');
@@ -3294,6 +3368,42 @@ function renderAnalytics() {
         ${canAddCounter ? '<button class="btn btn-primary btn-sm" onclick="openCounterModal()">＋ Внести показания</button>' : ''}
       </div>
       ${counterHasAny ? `
+        <div class="client-info-box" style="margin:0 0 12px; padding:12px;" data-counter-overall>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <div style="font-weight:800; font-size:15px;">📊 Общая аналитика по двум машинам</div>
+            ${counterAnalytics.hasIntervals ? `<span class="badge">Учтённых интервалов: ${counterAnalytics.totals.intervals}</span>` : ''}
+          </div>
+          ${counterAnalytics.hasIntervals ? `
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:8px; margin-bottom:10px;">
+              <div style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; text-align:center;">
+                <div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Листопрогонов всего</div>
+                <div style="font-size:22px; font-weight:800; color:var(--primary);">${fmtCounter(counterAnalytics.totals.total)}</div>
+              </div>
+              <div style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; text-align:center;">
+                <div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Цветная печать</div>
+                <div style="font-size:22px; font-weight:800;">${fmtCounter(counterAnalytics.totals.color)}</div>
+              </div>
+              <div style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; text-align:center;">
+                <div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Ч/Б печать</div>
+                <div style="font-size:22px; font-weight:800;">${fmtCounter(counterAnalytics.totals.bw)}</div>
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:10px;">
+              <div style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; min-width:0;">
+                <div style="font-weight:700; font-size:14px;">Листопрогоны по месяцам</div>
+                <div style="font-size:11px; color:var(--muted); margin:2px 0 6px;">Обе машины вместе; цвета столбцов показывают вклад каждой машины.</div>
+                <div style="height:260px; position:relative;"><canvas id="counterMonthlyChart"></canvas></div>
+              </div>
+              <div style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; min-width:0;">
+                <div style="font-weight:700; font-size:14px;">Сравнение двух машин</div>
+                <div style="font-size:11px; color:var(--muted); margin:2px 0 6px;">Прирост за всё время наблюдений: листопрогоны, цвет и ч/б.</div>
+                <div style="height:260px; position:relative;"><canvas id="counterMachinesChart"></canvas></div>
+              </div>
+            </div>
+            <div style="font-size:11px; color:var(--muted); margin-top:8px; line-height:1.45;">Как считается: первое показание — точка отсчёта, объём появляется со второго. Разница между соседними показаниями одной машины относится к месяцу даты последнего показания. Для точной месячной картины вносите показания в конце каждого месяца.</div>
+            ${counterAnalytics.hasNegative ? '<div style="font-size:11px; color:var(--warning); margin-top:6px;">Отрицательная разница означает уменьшение показаний (например, сброс или замена счётчика).</div>' : ''}
+          ` : `<div style="font-size:13px; color:var(--muted); line-height:1.5;">Для общей аналитики и графиков нужны минимум два показания хотя бы одной машины. Первое показание — только точка отсчёта, прирост появится после второго.</div>`}
+        </div>
         <div class="row-2" style="margin-bottom:12px; gap:10px;">
           ${counterSnapshots.map(s => `
             <div class="client-info-box" style="margin:0;">
@@ -3382,6 +3492,8 @@ function renderAnalytics() {
   if (chartStatusesInstance) { chartStatusesInstance.destroy(); chartStatusesInstance = null; }
   if (chartProductsInstance) { chartProductsInstance.destroy(); chartProductsInstance = null; }
   if (chartServicesInstance) { chartServicesInstance.destroy(); chartServicesInstance = null; }
+  if (chartCountersMonthlyInstance) { chartCountersMonthlyInstance.destroy(); chartCountersMonthlyInstance = null; }
+  if (chartCountersMachinesInstance) { chartCountersMachinesInstance.destroy(); chartCountersMachinesInstance = null; }
 
   const managerChartEl = document.getElementById('managerChart');
   const managerTabActive = analyticsCtx.isManager ? analyticsActiveTab === 'overview' : (analyticsCtx.canSeeManagerBreakdown && analyticsActiveTab === 'managers');
@@ -3456,6 +3568,67 @@ function renderAnalytics() {
     type: 'doughnut', data: { labels: stLabels, datasets: [{ data: stData, backgroundColor: stColors, borderWidth: 0 }] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor } } } }
   });
+  }
+
+  if (analyticsActiveTab === 'counters' && counterAnalytics.hasIntervals) {
+    const counterColors = ['#3b82f6', '#f59e0b'];
+    const monthlyEl = document.getElementById('counterMonthlyChart');
+    if (monthlyEl) {
+      chartCountersMonthlyInstance = new Chart(monthlyEl.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: counterAnalytics.months.map(m => m.label),
+          datasets: COUNTER_MACHINES.map((m, idx) => ({
+            label: m.name,
+            data: counterAnalytics.months.map(mo => mo.byMachine[m.no].total),
+            backgroundColor: counterColors[idx % counterColors.length],
+            borderRadius: 4,
+            stack: 'counter-total',
+            maxBarThickness: 56
+          }))
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: textColor } },
+            tooltip: { callbacks: { label: (ctx) => { const v = Number(ctx.parsed.y) || 0; return ctx.dataset.label + ': ' + v.toLocaleString('ru-RU') + ' л.п.'; } } }
+          },
+          scales: {
+            x: { stacked: true, ticks: { color: textColor }, grid: { display: false } },
+            y: { stacked: true, beginAtZero: true, ticks: { color: textColor, callback: (value) => Number(value).toLocaleString('ru-RU') }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
+    const machinesEl = document.getElementById('counterMachinesChart');
+    if (machinesEl) {
+      chartCountersMachinesInstance = new Chart(machinesEl.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: ['Листопрогоны', 'Цвет', 'Ч/Б'],
+          datasets: COUNTER_MACHINES.map((m, idx) => ({
+            label: m.name,
+            data: [counterAnalytics.byMachine[m.no].total, counterAnalytics.byMachine[m.no].color, counterAnalytics.byMachine[m.no].bw],
+            backgroundColor: counterColors[idx % counterColors.length],
+            borderRadius: 4,
+            maxBarThickness: 42
+          }))
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: textColor } },
+            tooltip: { callbacks: { label: (ctx) => { const v = Number(ctx.parsed.y) || 0; return ctx.dataset.label + ': ' + v.toLocaleString('ru-RU'); } } }
+          },
+          scales: {
+            x: { ticks: { color: textColor }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: textColor, callback: (value) => Number(value).toLocaleString('ru-RU') }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
   }
 }
 
