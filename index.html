@@ -3772,7 +3772,9 @@ function renderAnalytics() {
         },
         options: {
           indexAxis: 'y', responsive: true, maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
+          // Горизонтальные столбцы: индекс строки берём по оси Y (клиенты),
+          // иначе Chart.js в mode:'index' ищет его по оси значений X и показывает чужого клиента.
+          interaction: { mode: 'index', intersect: false, axis: 'y' },
           plugins: {
             legend: { labels: { color: textColor } },
             tooltip: { callbacks: {
