@@ -939,6 +939,7 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
     <input type="text" id="newClientName" placeholder="Название" style="flex:1; min-width:120px;"/>
     <input type="text" id="newClientPhone" placeholder="Телефон" style="width:120px"/>
   </div>
+  <textarea id="newClientNote" rows="2" maxlength="2000" placeholder="Заметка по клиенту (необязательно)" style="margin-bottom:8px;"></textarea>
   <div style="display:flex;gap:8px;margin-bottom:12px;">
     <select id="newClientManager" style="flex:1;"></select>
     <button class="btn btn-primary" onclick="createNewClient(true)" style="white-space:nowrap;">Добавить</button>
@@ -961,6 +962,10 @@ body.orders-wide #tab-orders .filter-panel { max-width: 1100px; margin-left: aut
   <div class="form-group">
     <label>Закрепленный менеджер</label>
     <select id="editClientManager"></select>
+  </div>
+  <div class="form-group">
+    <label>Заметка по клиенту</label>
+    <textarea id="editClientNote" rows="4" maxlength="2000" placeholder="Например: пожелания, удобное время связи, особенности заказов..."></textarea>
   </div>
   <div class="toolbar" style="margin-bottom:0">
     <button class="btn btn-outline" style="flex:1" onclick="closeModal('editClientModal')">Отмена</button>
@@ -3957,7 +3962,9 @@ function onClientSelectChange() {
   if (!cid) { info.classList.add('hidden'); return; }
   const c = state.clients.find(x => x.id === cid); const hist = state.orders.filter(o => o.client_id === cid);
   const sum = hist.reduce((acc, o) => acc + getOrderTotal(o), 0);
-  info.innerHTML = `<strong>${escapeHtml(c.name)}</strong> · ${escapeHtml(c.phone || 'нет тел.')}<br>Заказов: ${hist.length} · Сумма: ${sum} ₽<br><em>${escapeHtml(c.note || '')}</em>`;
+  const clientNote = String(c.note || '').trim();
+  const noteHtml = clientNote ? `<br><span style="color:var(--muted);">📝 Заметка:</span> <span style="white-space:pre-wrap; overflow-wrap:anywhere;">${escapeHtml(clientNote)}</span>` : '';
+  info.innerHTML = `<strong>${escapeHtml(c.name)}</strong> · ${escapeHtml(c.phone || 'нет тел.')}<br>Заказов: ${hist.length} · Сумма: ${sum} ₽${noteHtml}`;
   info.classList.remove('hidden');
 
   if (c.manager_id) {
@@ -5484,11 +5491,15 @@ function openClientsModal() {
 
 function renderClientsList() {
   const el = document.getElementById('clientsList'); if (!state.clients.length) { el.innerHTML = '<div class="empty">Справочник пуст</div>'; return; }
+  const canDelete = !!state.user && ['admin', 'boss'].includes(state.user.role);
   el.innerHTML = state.clients.map(c => {
     const hist = state.orders.filter(o => o.client_id === c.id); const sum = hist.reduce((acc, o) => acc + getOrderTotal(o), 0);
     const mgr = c.manager_id ? state.staffList.find(s => s.id === c.manager_id) : null;
     const mgrStr = mgr ? ` · <span style="color:var(--primary)">Менеджер: ${escapeHtml(mgr.name)}</span>` : '';
-    return `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding:10px 0;"><div><strong>${escapeHtml(c.name)}</strong><br><span style="font-size:12px;color:var(--muted)">${escapeHtml(c.phone || 'нет тел.')} · Заказов: ${hist.length} · Сумма: ${sum} ₽${mgrStr}</span></div><button class="btn btn-sm btn-outline" onclick="openEditClientModal('${c.id}')">Изменить</button></div>`;
+    const noteText = String(c.note || '').trim();
+    const noteHtml = noteText ? `<div style="font-size:12px; color:var(--muted); margin-top:4px; white-space:pre-wrap; overflow-wrap:anywhere;"><span style="font-weight:600;">📝 Заметка:</span> ${escapeHtml(noteText)}</div>` : '';
+    const deleteBtn = canDelete ? `<button class="btn btn-sm btn-outline" style="color:var(--danger); border-color:var(--danger);" onclick="deleteClient('${c.id}')">Удалить</button>` : '';
+    return `<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:1px solid var(--border); padding:10px 0;"><div style="min-width:0; flex:1;"><strong>${escapeHtml(c.name)}</strong><br><span style="font-size:12px;color:var(--muted)">${escapeHtml(c.phone || 'нет тел.')} · Заказов: ${hist.length} · Сумма: ${sum} ₽${mgrStr}</span>${noteHtml}</div><div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;"><button class="btn btn-sm btn-outline" onclick="openEditClientModal('${c.id}')">Изменить</button>${deleteBtn}</div></div>`;
   }).join('');
 }
 
@@ -5498,6 +5509,7 @@ function openEditClientModal(id) {
   document.getElementById('editClientId').value = c.id; 
   document.getElementById('editClientName').value = c.name; 
   document.getElementById('editClientPhone').value = c.phone || ''; 
+  document.getElementById('editClientNote').value = c.note || '';
   
   const managerSelect = document.getElementById('editClientManager');
   const managers = state.staffList.filter(s => s.role === 'manager');
@@ -5510,10 +5522,34 @@ function openEditClientModal(id) {
 async function saveEditedClient() {
   const id = document.getElementById('editClientId').value; const name = document.getElementById('editClientName').value.trim(); const phone = document.getElementById('editClientPhone').value.trim();
   const managerId = document.getElementById('editClientManager').value || null;
+  const note = document.getElementById('editClientNote').value.trim();
   if (!name) return alert('Введите название клиента');
-  const { error } = await db.from('clients').update({ name, phone, manager_id: managerId }).eq('id', id);
+  if (note.length > 2000) return alert('Заметка слишком длинная (максимум 2000 символов).');
+  const { error } = await db.from('clients').update({ name, phone, manager_id: managerId, note: note || null }).eq('id', id);
   if (error) { alert('Ошибка: ' + error.message); } 
   else { await db.from('journal_logs').insert([{ log_text: `Изменены данные клиента: "${name}" (тел: ${phone || 'нет'})`, author_name: state.user.name }]); closeModal('editClientModal'); await loadAllData(); }
+}
+
+async function deleteClient(id) {
+  if (!state.user || !['admin', 'boss'].includes(state.user.role)) {
+    return alert('Удалять клиентов могут только администратор и руководитель.');
+  }
+  const c = state.clients.find(x => String(x.id) === String(id));
+  if (!c) return alert('Клиент не найден.');
+  const linked = state.orders.filter(o => o.client_id === id);
+  const ordersMessage = linked.length
+    ? `\n\nУ этого клиента заказов: ${linked.length}. Заказы НЕ будут удалены — они останутся в CRM, но без привязки к клиенту.`
+    : '\n\nСвязанных заказов нет.';
+  if (!confirm(`Удалить клиента «${c.name}»?${ordersMessage}\n\nДействие необратимо.`)) return;
+  try {
+    const { data, error } = await db.rpc('delete_client_atomic', { p_client_id: id });
+    if (error) throw error;
+    const unlinked = data && data.orders_unlinked !== undefined ? Number(data.orders_unlinked) : linked.length;
+    await loadAllData(true);
+    alert(`Клиент «${c.name}» удалён.${unlinked > 0 ? `\nЗаказов сохранено без привязки к клиенту: ${unlinked}.` : ''}`);
+  } catch (err) {
+    alert('Ошибка удаления клиента: ' + (err && err.message ? err.message : err));
+  }
 }
 
 async function promptNewClient() {
@@ -5528,10 +5564,13 @@ async function createNewClient(fromModal = false) {
   const isManager = ['admin', 'boss', 'manager'].includes(state.user.role); if (!isManager) return alert('У вас нет прав.');
   const name = document.getElementById('newClientName').value; const phone = document.getElementById('newClientPhone').value; 
   const managerId = document.getElementById('newClientManager').value || null;
+  const note = document.getElementById('newClientNote').value.trim();
   if (!name) return;
-  const { error } = await db.from('clients').insert([{ name, phone, manager_id: managerId }]);
+  if (note.length > 2000) return alert('Заметка слишком длинная (максимум 2000 символов).');
+  const { error } = await db.from('clients').insert([{ name, phone, manager_id: managerId, note: note || null }]);
   if (error) return alert('Ошибка создания: ' + error.message);
   document.getElementById('newClientName').value = ''; document.getElementById('newClientPhone').value = ''; 
+  document.getElementById('newClientNote').value = '';
   document.getElementById('newClientManager').value = '';
   await loadAllData();
 }

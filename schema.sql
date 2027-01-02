@@ -519,6 +519,72 @@ exception
 end;
 $function$;
 
+-- v55: атомарное удаление клиента администратором или руководителем.
+-- Заказы удалённого клиента сохраняются: FK orders.client_id ON DELETE SET NULL
+-- отвязывает их, затем в журнал одной транзакцией пишется запись об удалении.
+CREATE OR REPLACE FUNCTION public.delete_client_atomic(p_client_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_role text;
+  v_actor text;
+  v_client public.clients%rowtype;
+  v_orders_unlinked integer := 0;
+begin
+  v_role := public.current_staff_role();
+  if v_role is null or v_role not in ('admin', 'boss') then
+    raise exception 'Недостаточно прав: удалять клиентов могут только администратор и руководитель'
+      using errcode = '42501';
+  end if;
+  if p_client_id is null then
+    raise exception 'Клиент не найден' using errcode = 'P0002';
+  end if;
+
+  select * into v_client
+  from public.clients
+  where id = p_client_id
+  for update;
+  if not found then
+    raise exception 'Клиент не найден' using errcode = 'P0002';
+  end if;
+
+  select s.name into v_actor
+  from public.staff s
+  left join auth.users u on u.id = auth.uid()
+  where s.id = auth.uid()
+     or s.auth_user_id = auth.uid()
+     or (u.email is not null and s.email is not null and lower(s.email) = lower(u.email))
+  order by
+    (u.email is not null and s.email is not null and lower(s.email) = lower(u.email)) desc,
+    (s.id = auth.uid()) desc,
+    (s.auth_user_id = auth.uid()) desc
+  limit 1;
+  v_actor := coalesce(nullif(btrim(v_actor), ''), v_role, 'Система');
+
+  select count(*) into v_orders_unlinked
+  from public.orders
+  where client_id = p_client_id;
+
+  delete from public.clients where id = p_client_id;
+
+  insert into public.journal_logs (log_text, author_name)
+  values (
+    'Удалён клиент: "' || v_client.name || '"' ||
+      case when v_orders_unlinked > 0 then ' (отвязано заказов: ' || v_orders_unlinked || ')' else '' end,
+    v_actor
+  );
+
+  return jsonb_build_object(
+    'id', v_client.id,
+    'name', v_client.name,
+    'orders_unlinked', v_orders_unlinked
+  );
+end;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.get_order_tracking(p_number text)
  RETURNS TABLE(status text, due_date date, due_time time without time zone, manager text, client_name text)
  LANGUAGE sql
@@ -737,6 +803,8 @@ revoke execute on function public.delete_employee(uuid) from public, "anon";
 grant execute on function public.delete_employee(uuid) to "authenticated", "service_role";
 revoke execute on function public.rename_employee(uuid,text) from public, "anon";
 grant execute on function public.rename_employee(uuid,text) to "authenticated", "service_role";
+revoke execute on function public.delete_client_atomic(uuid) from public, "anon";
+grant execute on function public.delete_client_atomic(uuid) to "authenticated", "service_role";
 revoke execute on function public.get_order_tracking(text) from public;
 grant execute on function public.get_order_tracking(text) to "anon", "authenticated", "service_role";
 revoke execute on function public.get_staff_directory() from public;
